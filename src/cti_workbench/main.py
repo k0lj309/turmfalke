@@ -17,11 +17,11 @@ from typing import Any
 from urllib.parse import urlparse
 
 from fastapi import Body, FastAPI, HTTPException, Request
-from fastapi.middleware.trustedhost import TrustedHostMiddleware
-from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import fetcher, ioc
+from . import backup, fetcher, ioc, ransomware, remote, trends
+from .entities import BY_ID as ENTITY_BY_ID, ENTITIES, TYPE_LABELS as ENTITY_TYPES
 from .settings import DEFAULTS as SETTING_DEFAULTS, LOOKUP_TYPES, get_settings, update_settings
 from .db import Database
 from .matching import KeywordList, find_matches, group_duplicates, score
@@ -48,8 +48,9 @@ def _bool(v: Any) -> bool:
     return str(v).lower() in ("1", "true", "yes", "on")
 
 
-def create_app(db_path: Path | str = DEFAULT_DB, background: bool = True, refresh_minutes: int | None = None) -> FastAPI:
+def create_app(db_path: Path | str = DEFAULT_DB, background: bool = True, refresh_minutes: int | None = None, port: int = 8765) -> FastAPI:
     db = Database(db_path)
+    index = trends.EntityIndex()
     if refresh_minutes is not None:
         update_settings(db, {"refresh_minutes": refresh_minutes})
     cfg = lambda: get_settings(db)  # noqa: E731 - always read fresh, the admin page can change it
@@ -62,6 +63,17 @@ def create_app(db_path: Path | str = DEFAULT_DB, background: bool = True, refres
             state["refreshing"] = True
             try:
                 result = await fetcher.refresh_all(db, feed_id, keep_days=cfg()["retention_days"])
+                if feed_id is None:
+                    try:
+                        async with fetcher.client() as client:
+                            result["ransomware_new"] = await ransomware.refresh(db, client)
+                    except Exception:
+                        log.exception("ransomware.live refresh failed")
+                    if backup.due(db):
+                        try:
+                            await asyncio.to_thread(backup.make_backup, db, _export_config())
+                        except Exception:
+                            log.exception("backup failed")
                 state["last_result"] = result
                 return result
             finally:
@@ -79,22 +91,63 @@ def create_app(db_path: Path | str = DEFAULT_DB, background: bool = True, refres
                 pass
             wake.clear()
 
+    async def sync_remote() -> None:
+        """Start or stop the Tailscale listener to match the setting."""
+        listener: remote.RemoteListener = app.state.remote
+        if not cfg()["remote_access"]:
+            await listener.stop()
+            return
+        ts = await asyncio.to_thread(remote.tailscale_info, 0)
+        if not (ts["running"] and ts["ip"]):
+            await listener.stop()
+            listener.error = "Tailscale is not running on this Mac" if ts["installed"] else "Tailscale is not installed"
+            return
+        if not listener.running or listener.ip != ts["ip"]:
+            await listener.start(ts["ip"])
+
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         task = asyncio.create_task(loop()) if background else None
+        if background:
+            await sync_remote()
         yield
+        await app.state.remote.stop()
         if task:
             task.cancel()
 
     app = FastAPI(title="CTI Workbench", lifespan=lifespan, docs_url=None, redoc_url=None)
     app.state.db = db
-    # Blocks DNS-rebinding: only requests addressed to localhost are served.
-    app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "testserver"])
+    app.state.remote = remote.RemoteListener(app, port)
+
+    def _is_local(request: Request) -> bool:
+        return (request.client.host if request.client else "") in remote.LOCAL_HOSTS
+
+    def _allowed_hosts() -> set[str]:
+        hosts = {"127.0.0.1", "localhost", "testserver"}
+        listener = app.state.remote
+        if listener.ip:
+            ts = remote.tailscale_info()
+            hosts |= {h.lower() for h in (listener.ip, ts.get("dns"), (ts.get("dns") or "").split(".")[0]) if h}
+        return hosts
 
     @app.middleware("http")
-    async def require_header_for_writes(request: Request, call_next):
-        # A custom header forces a CORS preflight, so other websites open in your
-        # browser cannot change data in this app.
+    async def guard(request: Request, call_next):
+        # 1. Host check blocks DNS rebinding: only requests addressed to this
+        #    Mac (localhost, or its Tailscale name/IP while phone access is on).
+        host = (request.headers.get("host") or "").lower()
+        host = host[1:].split("]")[0] if host.startswith("[") else host.rsplit(":", 1)[0] if host.count(":") == 1 else host
+        if host not in _allowed_hosts():
+            return PlainTextResponse("Invalid host header", status_code=400)
+        # 2. Anything not from this Mac needs the phone-access token (once, then a cookie).
+        if not _is_local(request):
+            path = request.url.path
+            public = path.startswith("/static/") or path in ("/auth", "/login", "/manifest.webmanifest")
+            if not public and not remote.token_ok(db, request.cookies.get(remote.COOKIE)):
+                if path.startswith("/api/"):
+                    return JSONResponse({"detail": "not signed in"}, status_code=401)
+                return RedirectResponse("/login", status_code=303)
+        # 3. A custom header forces a CORS preflight, so other websites open in
+        #    your browser cannot change data in this app.
         if request.method not in ("GET", "HEAD", "OPTIONS") and request.headers.get("x-ctiwb") != "1":
             return JSONResponse({"detail": "missing X-CTIWB header"}, status_code=403)
         return await call_next(request)
@@ -102,8 +155,38 @@ def create_app(db_path: Path | str = DEFAULT_DB, background: bool = True, refres
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
     @app.get("/", include_in_schema=False)
-    def index():
+    def home():
         return FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-cache"})
+
+    # --- phone access: sign-in, manifest ------------------------------------------
+
+    @app.get("/login", include_in_schema=False)
+    def login_page():
+        return FileResponse(STATIC / "login.html", headers={"Cache-Control": "no-cache"})
+
+    @app.get("/auth", include_in_schema=False)
+    def auth(token: str = ""):
+        if not remote.token_ok(db, token.strip()):
+            return RedirectResponse("/login?error=1", status_code=303)
+        resp = RedirectResponse("/", status_code=303)
+        resp.set_cookie(remote.COOKIE, token.strip(), max_age=400 * 86400, httponly=True, samesite="strict", path="/")
+        return resp
+
+    @app.get("/manifest.webmanifest", include_in_schema=False)
+    def manifest(request: Request):
+        start = "/"
+        # A Home Screen app on iPhone has its own cookie jar: give it a start URL
+        # that signs it in once. Only handed out to an already signed-in phone.
+        if not _is_local(request) and remote.token_ok(db, request.cookies.get(remote.COOKIE)):
+            start = f"/auth?token={remote.get_token(db)}"
+        return JSONResponse({
+            "name": "CTI Workbench", "short_name": "CTI", "start_url": start, "scope": "/",
+            "display": "standalone", "background_color": "#141413", "theme_color": "#141413",
+            "icons": [
+                {"src": "/static/icon-192.png", "sizes": "192x192", "type": "image/png"},
+                {"src": "/static/icon-512.png", "sizes": "512x512", "type": "image/png"},
+            ],
+        }, media_type="application/manifest+json", headers={"Cache-Control": "no-store"})
 
     # --- articles -------------------------------------------------------------
 
@@ -163,6 +246,10 @@ def create_app(db_path: Path | str = DEFAULT_DB, background: bool = True, refres
                 it["score"] += KEV_BONUS
             # 3 = high (high-priority list or KEV CVE), 2 = medium, 1 = low, 0 = no match
             it["tier"] = 3 if it["kev"] else max((m["priority"] for m in it["matches"]), default=0)
+            it["entities"] = [
+                {"id": e, "name": ENTITY_BY_ID[e].name, "type": ENTITY_BY_ID[e].type}
+                for e in sorted(index.of(it), key=lambda x: ENTITY_BY_ID[x].type)
+            ]
 
     @app.get("/api/articles")
     def list_articles(
@@ -517,6 +604,14 @@ def create_app(db_path: Path | str = DEFAULT_DB, background: bool = True, refres
 
     # --- admin: settings, stats, export/import, maintenance ----------------------
 
+    def _export_config() -> dict:
+        feeds = [dict(r) | {"enabled": bool(r["enabled"])} for r in db.query("SELECT name, url, category, enabled FROM feeds ORDER BY category, name")]
+        lists = [
+            {"name": r["name"], "color": r["color"], "priority": r["priority"], "terms": json.loads(r["terms"]), "enabled": bool(r["enabled"])}
+            for r in db.query("SELECT * FROM keyword_lists ORDER BY position, id")
+        ]
+        return {"app": "cti-workbench", "version": 1, "exported": fetcher.now_iso(), "settings": cfg(), "feeds": feeds, "keyword_lists": lists}
+
     @app.get("/api/settings")
     def read_settings():
         return {"settings": cfg(), "defaults": SETTING_DEFAULTS, "lookup_types": LOOKUP_TYPES}
@@ -531,6 +626,100 @@ def create_app(db_path: Path | str = DEFAULT_DB, background: bool = True, refres
         if after["refresh_minutes"] != before["refresh_minutes"]:
             wake.set()  # restart the wait with the new interval
         return {"settings": after}
+
+    # --- phone access (Tailscale) -------------------------------------------------
+
+    def _local_only(request: Request) -> None:
+        if not _is_local(request):
+            raise HTTPException(403, "Only possible on the Mac itself")
+
+    def _remote_state(request: Request) -> dict:
+        listener: remote.RemoteListener = app.state.remote
+        ts = remote.tailscale_info()
+        out = {
+            "enabled": cfg()["remote_access"], "running": listener.running, "error": listener.error,
+            "tailscale": ts, "port": port, "url": None, "dns_url": None,
+        }
+        if listener.running and listener.ip:
+            out["url"] = f"http://{listener.ip}:{port}/"
+            if ts.get("dns"):
+                out["dns_url"] = f"http://{ts['dns']}:{port}/"
+            if _is_local(request):
+                tok = remote.get_token(db)
+                signin = f"{out['url']}auth?token={tok}"
+                out |= {"token": tok, "signin_url": signin, "qr": remote.qr_data_uri(signin)}
+        return out
+
+    @app.get("/api/remote")
+    def remote_status(request: Request):
+        return _remote_state(request)
+
+    @app.post("/api/remote")
+    async def remote_toggle(request: Request, body: dict = Body(...)):
+        _local_only(request)
+        update_settings(db, {"remote_access": bool(body.get("enabled"))})
+        await sync_remote()
+        return _remote_state(request)
+
+    @app.post("/api/remote/token")
+    def remote_new_token(request: Request):
+        _local_only(request)
+        remote.new_token(db)
+        return _remote_state(request)
+
+    # --- trends, entities, ransomware ----------------------------------------------
+
+    def _kev_set() -> set[str]:
+        return {r["cve"] for r in db.query("SELECT cve FROM kev")}
+
+    @app.get("/api/trends")
+    def get_trends(days: int = 7):
+        return trends.trends(db, index, _kev_set(), max(1, min(days, 30)))
+
+    @app.get("/api/entities")
+    def list_entities():
+        return [{"id": e.id, "name": e.name, "type": e.type, "aliases": e.aliases} for e in ENTITIES]
+
+    @app.get("/api/entities/{eid}")
+    def get_entity(eid: str, days: int = 30):
+        page = trends.entity_page(db, index, eid, max(7, min(days, 90)))
+        if not page:
+            raise HTTPException(404, "unknown entity")
+        return page
+
+    @app.post("/api/entities/{eid}/collect")
+    async def collect_entity(eid: str, days: int = 30):
+        """Download full text of recent reports about this entity to mine TTPs and IOCs."""
+        if eid not in ENTITY_BY_ID:
+            raise HTTPException(404, "unknown entity")
+        todo = trends.collect_candidates(db, index, eid, max(7, min(days, 90)))
+        sem = asyncio.Semaphore(4)
+        failed = 0
+
+        async def one(a: dict) -> None:
+            nonlocal failed
+            async with sem:
+                try:
+                    text = await fetcher.fetch_article_text(a["link"])
+                    with db.tx() as c:
+                        c.execute("UPDATE articles SET content = ? WHERE id = ?", (text[:500000], a["id"]))
+                except Exception:
+                    failed += 1
+
+        await asyncio.gather(*(one(a) for a in todo))
+        page = trends.entity_page(db, index, eid, max(7, min(days, 90)))
+        page["collected"] = len(todo) - failed
+        page["collect_failed"] = failed
+        return page
+
+    @app.get("/api/ransomware")
+    def ransomware_summary(days: int = 90, countries: str = "", sector: str = "", group: str = ""):
+        data = ransomware.summary(db, max(7, min(days, 365)), [c for c in countries.split(",") if c], sector, group)
+        from .entities import rl_group_to_entity
+        mapping = rl_group_to_entity()
+        for g in data["top_groups"]:
+            g["entity"] = mapping.get(g["group"].lower())
+        return data
 
     @app.post("/api/settings/reset")
     def reset_settings(body: dict = Body(default={})):
@@ -565,15 +754,23 @@ def create_app(db_path: Path | str = DEFAULT_DB, background: bool = True, refres
 
     @app.get("/api/admin/export")
     def admin_export():
-        feeds = [dict(r) | {"enabled": bool(r["enabled"])} for r in db.query("SELECT name, url, category, enabled FROM feeds ORDER BY category, name")]
-        lists = [
-            {"name": r["name"], "color": r["color"], "priority": r["priority"], "terms": json.loads(r["terms"]), "enabled": bool(r["enabled"])}
-            for r in db.query("SELECT * FROM keyword_lists ORDER BY position, id")
-        ]
         return JSONResponse(
-            {"app": "cti-workbench", "version": 1, "exported": fetcher.now_iso(), "settings": cfg(), "feeds": feeds, "keyword_lists": lists},
+            _export_config(),
             headers={"Content-Disposition": f'attachment; filename="cti-workbench-config-{datetime.now():%Y-%m-%d}.json"'},
         )
+
+    @app.get("/api/backups")
+    def backups():
+        folder = backup.backup_dir(db)
+        return {"folder": str(folder) if folder else None, "last": db.get_meta("last_backup"), "keep": backup.KEEP, "items": backup.list_backups(db)}
+
+    @app.post("/api/backups")
+    async def backup_now():
+        try:
+            res = await asyncio.to_thread(backup.make_backup, db, _export_config())
+        except Exception as exc:
+            raise HTTPException(500, f"Backup failed: {exc}")
+        return res
 
     @app.post("/api/admin/import")
     def admin_import(body: dict = Body(...)):
@@ -657,7 +854,7 @@ def run() -> None:
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     logging.getLogger("httpx").setLevel(logging.WARNING)
-    app = create_app(args.db, refresh_minutes=int(args.refresh_minutes) if args.refresh_minutes else None)
+    app = create_app(args.db, refresh_minutes=int(args.refresh_minutes) if args.refresh_minutes else None, port=args.port)
     url = f"http://127.0.0.1:{args.port}/"
     if not args.no_browser:
         threading.Timer(1.2, lambda: webbrowser.open(url)).start()

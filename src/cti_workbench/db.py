@@ -63,6 +63,18 @@ CREATE TABLE IF NOT EXISTS epss (
     percentile REAL,
     fetched TEXT
 );
+CREATE TABLE IF NOT EXISTS ransom_victims (
+    id TEXT PRIMARY KEY,
+    victim TEXT NOT NULL,
+    grp TEXT NOT NULL,
+    country TEXT NOT NULL DEFAULT '',
+    sector TEXT NOT NULL DEFAULT '',
+    discovered TEXT NOT NULL,
+    domain TEXT NOT NULL DEFAULT '',
+    url TEXT NOT NULL DEFAULT '',
+    description TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_rv_discovered ON ransom_victims(discovered);
 CREATE TABLE IF NOT EXISTS meta (
     key TEXT PRIMARY KEY,
     value TEXT

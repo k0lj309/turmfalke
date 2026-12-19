@@ -29,6 +29,10 @@ DEFAULTS: dict[str, Any] = {
     "alert_on_kev": True,
     "digest_days": 1,
     "digest_min_priority": 2,
+    # phone access over Tailscale
+    "remote_access": False,
+    # ransomware tracker
+    "ransom_countries": ["DE", "AT", "CH"],
     # IOC extraction from articles
     "strict_article_domains": True,
     # lookups & tools
@@ -101,6 +105,8 @@ VALIDATORS = {
     "digest_days": lambda v: _clamp(v, 1, 30),
     "digest_min_priority": lambda v: _choice(int(v), [1, 2, 3]),
     "strict_article_domains": bool,
+    "remote_access": bool,
+    "ransom_countries": lambda v: sorted({str(c).strip().upper()[:2] for c in list(v or [])[:60] if re.fullmatch(r"[A-Za-z]{2}", str(c).strip())}),
     "disabled_lookups": lambda v: sorted({str(x)[:40] for x in list(v or [])[:200]}),
     "custom_lookups": _custom_lookups,
     "custom_tools": _custom_tools,

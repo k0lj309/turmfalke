@@ -9,6 +9,7 @@ Two modes:
 from __future__ import annotations
 
 import ipaddress
+import html as _html
 import re
 from html.parser import HTMLParser
 
@@ -241,6 +242,9 @@ def html_to_text(html: str) -> str:
     except Exception:  # malformed HTML: keep what we got
         pass
     text = "".join(parser.parts)
+    # some feeds double-encode entities ("&amp;#8230;"): decode the leftovers
+    if "&" in text:
+        text = _html.unescape(text)
     text = re.sub(r"[ \t\r\f\v]+", " ", text)
     text = re.sub(r"\n\s*\n+", "\n\n", text)
     return text.strip()

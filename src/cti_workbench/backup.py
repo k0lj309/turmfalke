@@ -1,0 +1,64 @@
+"""Daily backups of the database and the configuration (keeps the last 14)."""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+from .db import Database
+
+KEEP = 14
+
+
+def backup_dir(db: Database) -> Path | None:
+    if db.path == ":memory:":
+        return None
+    return Path(db.path).parent / "backups"
+
+
+def make_backup(db: Database, config: dict) -> dict:
+    """Online SQLite backup (safe while the app runs) + config JSON, one pair per day."""
+    folder = backup_dir(db)
+    if folder is None:
+        raise RuntimeError("in-memory database: nothing to back up")
+    folder.mkdir(parents=True, exist_ok=True)
+    day = datetime.now().strftime("%Y-%m-%d")
+    target = folder / f"workbench-{day}.db"
+    tmp = target.with_suffix(".db.tmp")
+    dest = sqlite3.connect(tmp)
+    try:
+        with db._lock:
+            db._conn.backup(dest)
+    finally:
+        dest.close()
+    tmp.replace(target)
+    (folder / f"config-{day}.json").write_text(json.dumps(config, indent=2, ensure_ascii=False))
+    db.set_meta("last_backup", datetime.now(timezone.utc).replace(microsecond=0).isoformat())
+    prune(folder)
+    return {"file": str(target), "bytes": target.stat().st_size}
+
+
+def prune(folder: Path, keep: int = KEEP) -> None:
+    for pattern in ("workbench-*.db", "config-*.json"):
+        files = sorted(folder.glob(pattern))
+        for old in files[:-keep]:
+            old.unlink(missing_ok=True)
+
+
+def list_backups(db: Database) -> list[dict]:
+    folder = backup_dir(db)
+    if not folder or not folder.exists():
+        return []
+    out = []
+    for f in sorted(folder.glob("workbench-*.db"), reverse=True):
+        day = f.stem.removeprefix("workbench-")
+        cfg = folder / f"config-{day}.json"
+        out.append({"day": day, "db": f.name, "bytes": f.stat().st_size, "config": cfg.name if cfg.exists() else None})
+    return out
+
+
+def due(db: Database, hours: int = 20) -> bool:
+    last = db.get_meta("last_backup")
+    return not last or datetime.fromisoformat(last) < datetime.now(timezone.utc) - timedelta(hours=hours)

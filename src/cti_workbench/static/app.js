@@ -1,80 +1,9 @@
 import { TYPE_LABELS, TOOLS, lookupLinks, lookupConfig, builtinServices } from "./tools.js";
 
-// ---------- helpers ----------------------------------------------------------
-// All untrusted text (feed titles, summaries, notes) goes in via textContent only.
-function h(tag, attrs = {}, ...children) {
-  const el = document.createElement(tag);
-  for (const [k, v] of Object.entries(attrs || {})) {
-    if (v === null || v === undefined || v === false) continue;
-    if (k === "class") el.className = v;
-    else if (k === "style") el.style.cssText = v;
-    else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
-    else if (k === "href") el.setAttribute("href", safeUrl(v));
-    else el.setAttribute(k, v === true ? "" : v);
-  }
-  for (const c of children.flat()) {
-    if (c === null || c === undefined || c === false) continue;
-    el.append(c instanceof Node ? c : document.createTextNode(String(c)));
-  }
-  return el;
-}
-const $ = (s) => document.querySelector(s);
-const $$ = (s) => [...document.querySelectorAll(s)];
-function safeUrl(u) {
-  try {
-    const url = new URL(u, location.href);
-    return ["http:", "https:"].includes(url.protocol) ? url.href : "#";
-  } catch { return "#"; }
-}
-const ext = (href, text, cls = "") => h("a", { href, target: "_blank", rel: "noopener noreferrer", class: cls }, text);
-const tag = (color, text, title) => h("span", { class: "tag", style: `--c:${color}`, title }, h("span", { class: "d" }), text);
+import { h, $, $$, safeUrl, ext, tag, api, ago, fmtDate, escapeRe, toast, copy, modal, closeModal } from "./util.js";
+import { initTrends } from "./trends.js";
 
-async function api(path, opts = {}) {
-  const init = { method: opts.method || "GET", headers: {} };
-  if (init.method !== "GET") init.headers["X-CTIWB"] = "1";
-  if (opts.body !== undefined) {
-    init.headers["Content-Type"] = "application/json";
-    init.body = JSON.stringify(opts.body);
-  }
-  const res = await fetch(path, init);
-  const ct = res.headers.get("content-type") || "";
-  const data = ct.includes("json") ? await res.json() : await res.text();
-  if (!res.ok) throw new Error((data && data.detail) || res.statusText);
-  return data;
-}
-
-function ago(iso) {
-  if (!iso) return "never";
-  const s = (Date.now() - new Date(iso).getTime()) / 1000;
-  if (s < 60) return "just now";
-  if (s < 3600) return `${Math.floor(s / 60)}m ago`;
-  if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
-  return `${Math.floor(s / 86400)}d ago`;
-}
-const fmtDate = (iso) => new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
-const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-
-let toastTimer;
-function toast(msg, action) {
-  const t = $("#toast");
-  t.replaceChildren(h("span", {}, msg));
-  if (action) t.append(h("button", { class: "btn small", onclick: () => { action.fn(); t.classList.add("hidden"); } }, action.label));
-  t.classList.remove("hidden");
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.classList.add("hidden"), action ? 8000 : 3200);
-}
-
-async function copy(text, what = "Copied") {
-  try { await navigator.clipboard.writeText(text); toast(what); }
-  catch { toast("Clipboard blocked by the browser"); }
-}
-
-function modal(title, body) {
-  $("#modal-title").textContent = title;
-  $("#modal-body").replaceChildren(body);
-  $("#modal").classList.remove("hidden");
-}
-const closeModal = () => $("#modal").classList.add("hidden");
+const isPhone = () => matchMedia("(max-width: 760px)").matches;
 
 // Refang / defang (mirrors ioc.py closely enough for UI use)
 function refang(t) {
@@ -152,6 +81,8 @@ function showTab(name) {
   $$(".tab").forEach((b) => b.classList.toggle("active", b.dataset.tab === name));
   $$(".tabpanel").forEach((p) => p.classList.toggle("hidden", p.id !== `tab-${name}`));
   if (name === "settings") loadAdmin();
+  if (name === "trends") trendsUI.show();
+  closeDrawer();
   if (name === "toolbox") setTimeout(() => $("#tb-input").focus(), 0);
 }
 $$(".tab").forEach((b) => b.addEventListener("click", () => showTab(b.dataset.tab)));
@@ -380,6 +311,7 @@ function select(idx, { scroll = false } = {}) {
   updateRow(idx);
   const it = state.items[idx];
   renderDetail(it);
+  if (isPhone() && history.state?.article !== it.id) history.pushState({ article: it.id }, "");
   if (scroll) $(`#articles li[data-idx="${idx}"]`)?.scrollIntoView({ block: "nearest" });
   if (!it.read && state.settings?.mark_read_on_open !== false) setRead(idx, true).then(() => renderActionbar(it)).catch(() => {});
 }
@@ -414,6 +346,7 @@ function renderActionbar(it) {
   if (!bar) return;
   const idx = state.items.indexOf(it);
   bar.replaceChildren(
+    h("button", { class: "btn small ghost only-mobile", onclick: closeDetail }, "← Back"),
     ext(it.link, "Open article ↗", "btn small primary"),
     h("button", { class: "btn small ghost", onclick: () => toggleStar(idx), title: "S" }, it.starred ? "★ Starred" : "☆ Star"),
     h("button", { class: "btn small ghost", onclick: () => setRead(idx, !it.read).then(() => renderActionbar(it)), title: "M" }, it.read ? "Mark unread" : "Mark read"),
@@ -421,9 +354,27 @@ function renderActionbar(it) {
     h("span", { class: "spacer" }),
     h("button", { class: "icon-btn", title: "Previous (K)", onclick: () => select(state.sel - 1, { scroll: true }) }, "↑"),
     h("button", { class: "icon-btn", title: "Next (J)", onclick: () => select(state.sel + 1, { scroll: true }) }, "↓"),
-    h("button", { class: "icon-btn", title: "Close (Esc)", onclick: () => { const p = state.sel; state.sel = -1; updateRow(p); renderDetail(null); } }, "✕"),
+    h("button", { class: "icon-btn", title: "Close (Esc)", onclick: closeDetail }, "✕"),
   );
 }
+
+function closeDetail() {
+  if (isPhone() && history.state?.article) return history.back(); // popstate does the rest
+  const p = state.sel;
+  state.sel = -1;
+  if (p >= 0) updateRow(p);
+  renderDetail(null);
+}
+window.addEventListener("popstate", () => {
+  if (state.sel >= 0 && !history.state?.article && isPhone()) { const p = state.sel; state.sel = -1; updateRow(p); renderDetail(null); }
+});
+
+// phone: sidebar as a drawer
+function openDrawer() { $("#sidebar").classList.add("open"); $("#drawer-backdrop").classList.add("show"); }
+function closeDrawer() { $("#sidebar")?.classList.remove("open"); $("#drawer-backdrop")?.classList.remove("show"); }
+$("#btn-filters").addEventListener("click", openDrawer);
+$("#drawer-backdrop").addEventListener("click", closeDrawer);
+$("#sidebar").addEventListener("click", (e) => { if (isPhone() && e.target.closest("li, .chip")) setTimeout(closeDrawer, 120); });
 
 let noteTimer;
 function renderDetail(it) {
@@ -467,6 +418,8 @@ function renderDetail(it) {
         h("div", { class: "eyebrow" }, "Why you're seeing this"),
         it.kev.length ? h("div", { class: "match-row" }, h("span", { class: "tag solid-kev" }, "KEV"), `${it.kev.join(", ")} ${it.kev.length > 1 ? "are" : "is"} in CISA's Known Exploited Vulnerabilities catalog`) : null,
         ...it.matches.map((m) => h("div", { class: "match-row" }, tag(m.color, m.name), ...m.words.map((w) => h("span", { class: "tag outline" }, w))))) : null,
+      it.entities?.length ? h("div", { class: "mentioned" }, h("span", { class: "eyebrow" }, "Mentioned"),
+        ...it.entities.map((e) => h("button", { class: `chip ent ent-${e.type}`, title: "Open profile", onclick: () => { showTab("trends"); trendsUI.openEntity(e.id); } }, e.name))) : null,
       h("div", { class: "summary" }, highlight(it.summary || "(This feed has no summary. Open the article to read it.)", words)),
       it.dupes.length ? h("div", { class: "section" },
         h("h3", {}, `Also reported by · ${it.dupes.length}`),
@@ -683,8 +636,22 @@ async function pollStatus() {
 
 async function jumpTo(id) {
   let idx = state.items.findIndex((i) => i.id === id);
-  if (idx < 0) { state.view = "all"; state.q = ""; $("#search").value = ""; await loadArticles({ keepSelection: false }); idx = state.items.findIndex((i) => i.id === id); }
+  if (idx < 0) {
+    state.view = "all"; state.q = ""; state.category = ""; state.feed = ""; state.unread = false;
+    $("#search").value = ""; $("#unread").checked = false;
+    await loadArticles({ keepSelection: false });
+    idx = state.items.findIndex((i) => i.id === id);
+  }
+  if (idx < 0 && state.days !== "30") { state.days = "30"; segPaint.days(); await loadArticles({ keepSelection: false }); idx = state.items.findIndex((i) => i.id === id); }
   if (idx >= 0) select(idx, { scroll: true });
+  else toast("That story is older than 30 days or filtered out");
+}
+
+function searchNews(q) {
+  showTab("news");
+  state.view = "all"; state.q = q; $("#search").value = q;
+  if (Number(state.days) < 30) { state.days = "30"; segPaint.days(); }
+  refreshList();
 }
 
 async function loadMeta() {
@@ -698,7 +665,7 @@ const SHORTCUTS = [
   ["S", "Star / unstar"], ["M", "Toggle read"], ["E", "Extract IOCs from the full article"],
   ["L", "Look up an indicator"], ["/", "Search stories"], ["U", "Unread only on / off"],
   ["P  /  N", "Sort by priority / newest"], ["R", "Fetch feeds now"], ["Shift + A", "Mark everything shown as read"],
-  ["1  /  2  /  3", "News / Toolbox / Feeds & keywords"], ["T", "Light / dark theme"],
+  ["1 – 4", "News / Trends / Toolbox / Admin"], ["T", "Light / dark theme"],
   ["⌘ + Enter", "Toolbox: extract & look up"], ["Esc", "Close dialog or article, leave a text field"],
 ];
 function showHelp() {
@@ -713,7 +680,7 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
     if (!$("#modal").classList.contains("hidden")) return closeModal();
     if (["INPUT", "TEXTAREA", "SELECT"].includes(tagName)) return document.activeElement.blur();
-    if (state.sel >= 0) { const p = state.sel; state.sel = -1; updateRow(p); renderDetail(null); }
+    if (state.sel >= 0) closeDetail();
     return;
   }
   if (["INPUT", "TEXTAREA", "SELECT"].includes(tagName) || e.metaKey || e.ctrlKey || e.altKey) return;
@@ -721,8 +688,9 @@ document.addEventListener("keydown", (e) => {
   const it = state.items[state.sel];
   const k = e.key;
   if (k === "1") return showTab("news");
-  if (k === "2") return showTab("toolbox");
-  if (k === "3") return showTab("settings");
+  if (k === "2") return showTab("trends");
+  if (k === "3") return showTab("toolbox");
+  if (k === "4") return showTab("settings");
   if (k === "?") return showHelp();
   if (k === "r") return doRefresh();
   if (k === "t") return toggleTheme();
@@ -894,7 +862,7 @@ function showAdminSec(sec) {
   savePrefs();
   $$("#admin-nav button").forEach((b) => b.classList.toggle("active", b.dataset.sec === sec));
   $$(".admin-sec").forEach((el) => el.classList.toggle("hidden", el.dataset.sec !== sec));
-  ({ general: renderGeneral, alerts: renderAlerts, keywords: renderKeywordEditor, feeds: renderFeeds, lookups: renderLookups, data: renderData })[sec]?.();
+  ({ general: renderGeneral, alerts: renderAlerts, keywords: renderKeywordEditor, feeds: renderFeeds, lookups: renderLookups, phone: renderPhone, data: renderData })[sec]?.();
 }
 $$("#admin-nav button").forEach((b) => b.addEventListener("click", () => showAdminSec(b.dataset.sec)));
 
@@ -1008,7 +976,66 @@ $("#tool-add").addEventListener("submit", async (e) => {
   }
 });
 
+async function renderPhone() {
+  const body = $("#phone-body");
+  const r = await api("/api/remote");
+  const ts = r.tailscale;
+  const toggle = h("input", { type: "checkbox" });
+  toggle.checked = r.enabled;
+  toggle.addEventListener("change", async () => {
+    toggle.disabled = true;
+    try { await api("/api/remote", { method: "POST", body: { enabled: toggle.checked } }); }
+    catch (e) { toast(e.message); }
+    renderPhone();
+  });
+  const tsState = !ts.installed ? "Tailscale isn't installed on this Mac."
+    : !ts.running ? "Tailscale is installed but not connected. Open the Tailscale app and log in."
+    : `Connected as ${ts.dns || ts.ip}`;
+  const steps = h("ol", { class: "steps" },
+    h("li", {}, "Install ", h("strong", {}, "Tailscale"), " on your iPhone from the App Store and sign in with the same account as this Mac."),
+    h("li", {}, "Scan the QR code with the iPhone camera. It opens the workbench and signs you in."),
+    h("li", {}, "In Safari tap ", h("strong", {}, "Share → Add to Home Screen"), ". The icon opens it like an app."));
+  body.replaceChildren(
+    h("div", { class: "card" },
+      field("Allow phone access", tsState, h("label", { class: "switch" }, toggle, h("span"))),
+      r.error ? h("p", { class: "login-error" }, r.error) : null,
+      r.running ? h("div", { class: "phone-grid" },
+        r.qr ? h("img", { class: "qr", src: r.qr, alt: "QR code that opens and signs in to the workbench" }) : null,
+        h("div", {},
+          h("div", { class: "eyebrow" }, "Address on your Tailscale network"),
+          h("div", { class: "mono big" }, r.dns_url || r.url),
+          r.dns_url ? h("div", { class: "mono muted small" }, r.url) : null,
+          h("div", { class: "eyebrow gap" }, "Access token"),
+          h("div", { class: "row" }, h("code", { class: "token" }, r.token),
+            h("button", { class: "btn small ghost", onclick: () => copy(r.token, "Token copied") }, "Copy"),
+            h("button", { class: "btn small ghost", onclick: () => copy(r.signin_url, "Sign-in link copied") }, "Copy sign-in link")),
+          h("p", { class: "muted small" }, "Only devices signed in to your Tailscale account can reach this address, and they still need this token once. Keep it private."),
+          h("button", { class: "btn small warn", onclick: async () => {
+            if (!confirm("Create a new token? Phones that are signed in now will have to sign in again.")) return;
+            await api("/api/remote/token", { method: "POST" }); toast("New token created"); renderPhone();
+          } }, "Sign out all phones (new token)"))) : null),
+    h("div", { class: "card" }, h("h2", {}, "Set up your iPhone"), steps,
+      h("p", { class: "muted small" }, "Desktop alerts stay on the Mac. The phone always shows the same data as the Mac, and the app must be running on the Mac for the phone to load.")),
+  );
+}
+
+async function renderBackups() {
+  const b = await api("/api/backups");
+  $("#backup-info").textContent = `Once a day while the app runs, the database and configuration are copied to ${b.folder || "?"} — the last ${b.keep} days are kept. Last backup: ${b.last ? ago(b.last) : "never"}.`;
+  $("#backup-list").replaceChildren(...(b.items.length ? b.items.slice(0, 14).map((x) => h("div", { class: "custom-row" },
+    h("span", { class: "cn" }, x.day), h("span", { class: "cu" }, x.db), h("span", { class: "muted small" }, `${(x.bytes / 1048576).toFixed(1)} MB`), x.config ? h("span", { class: "muted small" }, "+ config")  : null))
+    : [h("p", { class: "muted small" }, "No backups yet.")]),
+  h("p", { class: "muted small" }, "To restore: quit the app, copy a workbench-DATE.db over data/workbench.db, start the app again."));
+}
+$("#backup-now").addEventListener("click", async (e) => {
+  e.target.disabled = true;
+  try { const r = await api("/api/backups", { method: "POST" }); toast(`Backup saved (${(r.bytes / 1048576).toFixed(1)} MB)`); renderBackups(); }
+  catch (err) { toast(err.message); }
+  finally { e.target.disabled = false; }
+});
+
 async function renderData() {
+  renderBackups();
   const s = await api("/api/admin/stats");
   const mb = (s.db_bytes / 1048576).toFixed(1);
   const stat = (label, val, sub) => h("div", { class: "stat" }, h("div", { class: "s-label" }, label), h("div", { class: "s-val" }, val), h("div", { class: "s-sub" }, sub || ""));
@@ -1162,6 +1189,15 @@ $("#feed-add").addEventListener("submit", async (e) => {
     await loadMeta(); renderFeeds(); loadArticles();
   } catch (err) { toast(err.message); }
   finally { btn.disabled = false; btn.textContent = "Add feed"; }
+});
+
+// ---------- trends -------------------------------------------------------------------
+const trendsUI = initTrends({
+  openArticle: (id) => { showTab("news"); jumpTo(id); },
+  searchNews,
+  renderIocs: (box, iocs, kev) => renderIocs(box, iocs, kev),
+  getSettings: () => state.settings,
+  saveSetting,
 });
 
 // ---------- boot -------------------------------------------------------------------

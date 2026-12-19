@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'">
+<meta name="theme-color" content="#141413">
+<title>CTI Workbench · Sign in</title>
+<link rel="stylesheet" href="/static/style.css">
+<link rel="apple-touch-icon" href="/static/icon-180.png">
+<script src="/static/theme.js"></script>
+</head>
+<body class="login-body">
+  <main class="login">
+    <div class="brand big"><span class="logo" aria-hidden="true"></span>CTI Workbench</div>
+    <p class="muted">This device isn't signed in yet. On your Mac, open <strong>Admin → Phone access</strong> and scan the QR code, or paste the access token here.</p>
+    <form action="/auth" method="get" class="login-form">
+      <input name="token" class="input" placeholder="Access token" autocomplete="off" autocapitalize="off" spellcheck="false" required>
+      <button class="btn primary" type="submit">Sign in</button>
+    </form>
+    <p class="login-error hidden" id="err">That token didn't work. It may have been renewed on the Mac.</p>
+  </main>
+  <script src="/static/login.js"></script>
+</body>
+</html>

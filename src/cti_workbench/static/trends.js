@@ -1,0 +1,299 @@
+// Trends tab: what's trending, entity pages, ransomware victim tracker.
+import { h, $, $$, ext, api, ago, toast } from "./util.js";
+
+const NS = "http://www.w3.org/2000/svg";
+function svg(tag, attrs = {}, ...children) {
+  const el = document.createElementNS(NS, tag);
+  for (const [k, v] of Object.entries(attrs)) if (v !== null && v !== undefined) el.setAttribute(k, v);
+  for (const c of children.flat()) if (c) el.append(c);
+  return el;
+}
+const COLORS = ["#ffc81f", "#f25607", "#d22a2f", "#850aff", "#3d8bfd", "#14b8a6", "#777470"];
+const regionNames = typeof Intl.DisplayNames === "function" ? new Intl.DisplayNames(["en"], { type: "region" }) : null;
+export const flag = (cc) => (cc && /^[A-Z]{2}$/.test(cc) ? String.fromCodePoint(...[...cc].map((c) => 0x1f1a5 + c.charCodeAt(0))) : "🏳");
+export const countryName = (cc) => { try { return (cc && cc !== "??" && regionNames?.of(cc)) || "Unknown"; } catch { return cc; } };
+const ORIGIN = { crime: "Cybercrime" };
+const originLabel = (o) => (!o ? "" : ORIGIN[o] || `${flag(o)} ${countryName(o)}`);
+
+function sparkline(values, w = 92, hgt = 26) {
+  const max = Math.max(1, ...values);
+  const step = values.length > 1 ? w / (values.length - 1) : w;
+  const pts = values.map((v, i) => `${(i * step).toFixed(1)},${(hgt - 2 - (v / max) * (hgt - 4)).toFixed(1)}`).join(" ");
+  return svg("svg", { class: "spark", viewBox: `0 0 ${w} ${hgt}`, width: w, height: hgt, "aria-hidden": "true" },
+    svg("polyline", { points: `0,${hgt} ${pts} ${w},${hgt}`, class: "spark-fill" }),
+    svg("polyline", { points: pts, class: "spark-line" }));
+}
+
+function deltaBadge(r) {
+  if (r.prev === null || r.prev === undefined) return h("span", { class: "delta flat", title: "Comparison needs more history" }, "·");
+  if (r.new) return h("span", { class: "delta new" }, "new");
+  const d = r.count - r.prev;
+  if (r.spiking) return h("span", { class: "delta up hot", title: `${r.prev} in the previous period` }, `▲ ${d}`);
+  if (d > 0) return h("span", { class: "delta up", title: `${r.prev} in the previous period` }, `▲ ${d}`);
+  if (d < 0) return h("span", { class: "delta down", title: `${r.prev} in the previous period` }, `▼ ${-d}`);
+  return h("span", { class: "delta flat" }, "=");
+}
+
+function barChart(values, labels, { w = 640, hgt = 120, highlightLast = false } = {}) {
+  const max = Math.max(1, ...values);
+  const bw = w / values.length;
+  const g = svg("svg", { class: "bars", viewBox: `0 0 ${w} ${hgt + 16}`, preserveAspectRatio: "none", role: "img" });
+  values.forEach((v, i) => {
+    const bh = (v / max) * hgt;
+    const r = svg("rect", { x: (i * bw + 1).toFixed(1), y: (hgt - bh).toFixed(1), width: Math.max(1, bw - 2).toFixed(1), height: Math.max(v ? 2 : 0, bh).toFixed(1), class: "bar" + (highlightLast && i === values.length - 1 ? " last" : ""), rx: 2 });
+    r.append(svg("title", {}, document.createTextNode(`${labels[i]}: ${v}`)));
+    g.append(r);
+  });
+  return g;
+}
+
+export function initTrends(deps) {
+  const { openArticle, searchNews, renderIocs, getSettings, saveSetting } = deps;
+  const local = JSON.parse(localStorage.getItem("ctiwb-trends") || "{}");
+  const st = { mode: local.mode || "mentions", days: local.days || 7, rDays: local.rDays || 90, allCountries: local.allCountries ?? false, sector: "", group: "", entity: null };
+  const save = () => localStorage.setItem("ctiwb-trends", JSON.stringify({ mode: st.mode, days: st.days, rDays: st.rDays, allCountries: st.allCountries }));
+
+  // ----- mode switch -----
+  const modeSeg = $("#tr-mode");
+  const paintMode = () => modeSeg.querySelectorAll("button").forEach((b) => b.classList.toggle("active", b.dataset.v === st.mode));
+  modeSeg.addEventListener("click", (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    st.mode = b.dataset.v; save(); paintMode(); show();
+  });
+
+  // ----- entity search -----
+  let entityList = [];
+  api("/api/entities").then((list) => {
+    entityList = list;
+    $("#tr-entities").replaceChildren(...list.flatMap((e) => [e.name, ...e.aliases].map((n) => h("option", { value: n }, e.name !== n ? e.name : null))));
+  }).catch(() => {});
+  $("#tr-search").addEventListener("change", (e) => {
+    const q = e.target.value.trim().toLowerCase();
+    const hit = entityList.find((x) => x.name.toLowerCase() === q || x.aliases.some((a) => a.toLowerCase() === q));
+    if (hit) { openEntity(hit.id); e.target.value = ""; }
+    else if (q) toast("Not in the catalog. Try the News search instead.");
+  });
+
+  function show() {
+    paintMode();
+    $("#tr-mentions").classList.toggle("hidden", st.mode !== "mentions");
+    $("#tr-ransom").classList.toggle("hidden", st.mode !== "ransomware");
+    (st.mode === "mentions" ? loadMentions : loadRansom)().catch((e) => toast(`Loading failed: ${e.message}`));
+  }
+
+  // ----- what's trending -----
+  async function loadMentions() {
+    const box = $("#tr-mentions");
+    if (!box.childElementCount) box.append(h("div", { class: "empty-state" }, "Loading…"));
+    const d = await api(`/api/trends?days=${st.days}`);
+    const period = h("div", { class: "seg" }, ...[[7, "7 days"], [14, "14 days"], [30, "30 days"]].map(([v, t]) =>
+      h("button", { class: st.days === v ? "active" : "", onclick: () => { st.days = v; save(); loadMentions(); } }, t)));
+    const row = (r, onclick) => h("li", { class: "trow", onclick },
+      h("div", { class: "tname" }, h("span", {}, r.name), r.origin && r.origin !== "crime" ? h("span", { class: "origin", title: countryName(r.origin) }, flag(r.origin)) : null,
+        r.kev ? h("span", { class: "tag solid-kev" }, "KEV") : null),
+      sparkline(r.spark),
+      h("div", { class: "tcount" }, r.count),
+      deltaBadge(r));
+    const card = (title, items, onclick, empty) => h("section", { class: "card tcard" },
+      h("div", { class: "card-head" }, h("h2", {}, title)),
+      items.length ? h("ul", { class: "tlist" }, ...items.map((r) => row(r, () => onclick(r)))) : h("p", { class: "muted small" }, empty));
+    box.replaceChildren(...[
+      h("div", { class: "trend-bar" },
+        h("div", {}, h("div", { class: "eyebrow" }, d.comparable ? `Last ${st.days} days vs the ${st.days} before` : `Last ${st.days} days`),
+          h("div", { class: "muted small" }, `${d.articles} stories scanned for ${entityList.length || "~150"} known actors, malware, ransomware groups and vendors · counts at most ${d.per_source_cap} stories per source`),
+          d.comparable ? null : h("div", { class: "muted small" }, `Rising/new badges start on ${new Date(d.comparable_from).toLocaleDateString(undefined, { day: "numeric", month: "long" })}, once there are two full periods of history to compare.`)),
+        h("span", { class: "spacer" }), period),
+      d.movers.length ? h("div", { class: "movers" }, h("span", { class: "eyebrow" }, "Spiking"),
+        ...d.movers.map((m) => h("button", { class: "mover", onclick: () => openEntity(m.id) }, m.name, h("b", {}, `${m.prev} → ${m.count}`)))) : null,
+      h("div", { class: "tgrid" },
+        ...d.groups.map((g) => card(g.label, g.items, (r) => openEntity(r.id), "No mentions in this period.")),
+        card("CVEs", d.cves, (r) => searchNews(r.id), "No CVEs mentioned.")),
+    ].filter(Boolean));
+  }
+
+  // ----- entity page -----
+  async function openEntity(id, { keepScroll = false } = {}) {
+    st.entity = id;
+    const panel = $("#entity-panel");
+    panel.classList.remove("hidden");
+    $("#tab-trends").classList.add("with-panel");
+    if (!keepScroll) panel.replaceChildren(h("div", { class: "empty-state" }, "Loading…"));
+    if (history.state?.entity !== id) history.pushState({ ...history.state, entity: id }, "");
+    try { renderEntity(await api(`/api/entities/${encodeURIComponent(id)}?days=30`)); }
+    catch (e) { panel.replaceChildren(h("div", { class: "empty-state" }, `Failed: ${e.message}`)); }
+  }
+  function closeEntity() {
+    st.entity = null;
+    $("#entity-panel").classList.add("hidden");
+    $("#tab-trends").classList.remove("with-panel");
+  }
+  window.addEventListener("popstate", () => { if (st.entity && history.state?.entity !== st.entity) closeEntity(); });
+
+  function renderEntity(p) {
+    const e = p.entity;
+    const panel = $("#entity-panel");
+    const collectBtn = h("button", { class: "btn small primary", onclick: async () => {
+      collectBtn.disabled = true; collectBtn.textContent = "Reading reports…";
+      try {
+        const r = await api(`/api/entities/${encodeURIComponent(e.id)}/collect`, { method: "POST" });
+        toast(`Read ${r.collected} report${r.collected === 1 ? "" : "s"}` + (r.collect_failed ? ` · ${r.collect_failed} couldn't be loaded` : ""));
+        renderEntity(r);
+      } catch (err) { toast(err.message); collectBtn.disabled = false; }
+    } }, `Read ${Math.min(8, p.reports_unscanned)} more report${p.reports_unscanned === 1 ? "" : "s"}`);
+
+    const iocBox = h("div");
+    if (Object.keys(p.iocs).length) renderIocs(iocBox, p.iocs, {});
+
+    const v = p.victims;
+    panel.replaceChildren(
+      h("div", { class: "actionbar" },
+        h("button", { class: "btn small ghost", onclick: () => history.back() }, "← Back"),
+        h("span", { class: "spacer" }),
+        ...e.links.map(([n, u]) => ext(u, `${n} ↗`, "btn small ghost")),
+        h("button", { class: "icon-btn", title: "Close", onclick: () => history.back() }, "✕")),
+      h("div", { class: "detail-body" },
+        h("div", { class: "eyebrow" }, e.type_label, e.origin ? [h("span", { class: "sep" }, "·"), originLabel(e.origin)] : null, e.mitre ? [h("span", { class: "sep" }, "·"), e.mitre] : null),
+        h("h1", {}, e.name),
+        e.aliases.length ? h("div", { class: "aliases" }, h("span", { class: "muted small" }, "Also known as"), ...e.aliases.map((a) => h("span", { class: "tag outline" }, a))) : null,
+        h("div", { class: "mini-kpis" },
+          h("div", {}, h("div", { class: "k-val" }, p.total), h("div", { class: "k-sub" }, `stories in ${p.days} days`)),
+          h("div", {}, h("div", { class: "k-val" }, p.timeline.slice(-7).reduce((a, x) => a + x.count, 0)), h("div", { class: "k-sub" }, "in the last 7 days")),
+          v ? h("div", {}, h("div", { class: "k-val" }, v.total), h("div", { class: "k-sub" }, `leak-site victims, ${v.days} days`)) : null),
+        h("div", { class: "section" }, h("h3", {}, "Mentions per day"), barChart(p.timeline.map((x) => x.count), p.timeline.map((x) => x.date), { hgt: 70, highlightLast: true })),
+        v && v.total ? h("div", { class: "section" },
+          h("h3", {}, `Victims on leak sites · ${v.total}`),
+          h("div", { class: "split" },
+            h("div", {}, h("div", { class: "eyebrow" }, "Countries"), ...v.by_country.map((c) => hbar(`${flag(c.country)} ${countryName(c.country)}`, c.count, v.by_country[0].count))),
+            h("div", {}, h("div", { class: "eyebrow" }, "Sectors"), ...v.by_sector.map((c) => hbar(c.sector, c.count, v.by_sector[0].count)))),
+          h("ul", { class: "victims compact" }, ...v.recent.slice(0, 10).map(victimRow))) : null,
+        p.co_mentions.length ? h("div", { class: "section" }, h("h3", {}, "Often mentioned together"),
+          h("div", { class: "chips" }, ...p.co_mentions.map((c) => h("button", { class: "chip", onclick: () => openEntity(c.id) }, `${c.name} · ${c.count}`)))) : null,
+        h("div", { class: "section" },
+          h("div", { class: "section-head" }, h("h3", {}, "Techniques & indicators from reports"), p.reports_unscanned ? collectBtn : null),
+          h("p", { class: "muted small" }, p.reports_scanned
+            ? `From the full text of ${p.reports_scanned} report${p.reports_scanned === 1 ? "" : "s"} already read.` + (p.reports_unscanned ? ` ${p.reports_unscanned} not read yet.` : "")
+            : "No full reports read yet. Click the button to read the most recent ones (research and CERT posts first)."),
+          p.techniques.length ? h("div", { class: "chips ttp" }, ...p.techniques.map((t) =>
+            ext(`https://attack.mitre.org/techniques/${t.id.replace(".", "/")}/`, `${t.id} · ${t.count}`, "chip"))) : null,
+          iocBox),
+        h("div", { class: "section" }, h("h3", {}, `Stories · ${p.total}`),
+          h("ul", { class: "dupes" }, ...p.articles.map((a) => h("li", {},
+            h("span", { class: "src" }, a.source),
+            h("a", { href: a.link, onclick: (ev) => { ev.preventDefault(); openArticle(a.id); } }, a.title),
+            h("span", { class: "muted" }, ` · ${ago(a.published)}`),
+            a.has_text ? h("span", { class: "muted", title: "Full text read" }, " · 📄") : null)))),
+      ),
+    );
+  }
+
+  const hbar = (label, n, max) => h("div", { class: "hbar" },
+    h("span", { class: "hb-label", title: label }, label),
+    h("span", { class: "hb-track" }, h("span", { class: "hb-fill", style: `width:${Math.max(3, (n / max) * 100)}%` })),
+    h("span", { class: "hb-n" }, n));
+
+  const victimRow = (r) => h("li", {},
+    h("span", { class: "v-date" }, new Date(r.discovered).toLocaleDateString(undefined, { day: "2-digit", month: "short" })),
+    h("span", { class: "v-name" }, r.url ? ext(r.url, r.victim) : r.victim, r.domain && r.domain !== r.victim ? h("span", { class: "muted" }, ` · ${r.domain}`) : null),
+    h("span", { class: "v-meta" }, h("span", { title: countryName(r.country) }, flag(r.country)), r.sector ? h("span", { class: "muted" }, r.sector) : null),
+    h("span", { class: "tag outline" }, r.grp));
+
+  // ----- ransomware tracker -----
+  async function loadRansom() {
+    const box = $("#tr-ransom");
+    if (!box.childElementCount) box.append(h("div", { class: "empty-state" }, "Loading…"));
+    const settings = getSettings();
+    const my = settings?.ransom_countries || [];
+    const countries = st.allCountries ? [] : my;
+    const q = new URLSearchParams({ days: st.rDays, countries: countries.join(","), sector: st.sector, group: st.group });
+    const d = await api(`/api/ransomware?${q}`);
+
+    const delta = d.comparable ? d.total - d.prev_total : 0;
+    const pct = d.comparable && d.prev_total ? Math.round((delta / d.prev_total) * 100) : null;
+    const since = (iso) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+    const periodSeg = h("div", { class: "seg" }, ...[[30, "30d"], [90, "90d"], [180, "180d"], [365, "1y"]].map(([v, t]) =>
+      h("button", { class: st.rDays === v ? "active" : "", onclick: () => { st.rDays = v; save(); loadRansom(); } }, t)));
+
+    // country chips: my countries + toggle all + add
+    const addSel = h("select", { class: "input" }, h("option", { value: "" }, "+ Add country"),
+      ...d.countries_all.filter((c) => !my.includes(c)).map((c) => h("option", { value: c }, `${flag(c)} ${countryName(c)}`)));
+    addSel.addEventListener("change", async () => {
+      if (!addSel.value) return;
+      await saveSetting({ ransom_countries: [...my, addSel.value] }, { quiet: true });
+      st.allCountries = false; save(); loadRansom();
+    });
+    const chips = h("div", { class: "chips" },
+      h("button", { class: "chip" + (st.allCountries ? " active" : ""), onclick: () => { st.allCountries = true; save(); loadRansom(); } }, "🌍 All countries"),
+      h("button", { class: "chip" + (!st.allCountries ? " active" : ""), onclick: () => { st.allCountries = false; save(); loadRansom(); } },
+        my.length ? `My countries: ${my.map((c) => flag(c)).join(" ")}` : "My countries (none yet)"),
+      ...(!st.allCountries ? my.map((c) => h("span", { class: "tag outline removable" }, `${flag(c)} ${countryName(c)}`,
+        h("button", { title: "Remove", onclick: async () => { await saveSetting({ ransom_countries: my.filter((x) => x !== c) }, { quiet: true }); loadRansom(); } }, "×"))) : []),
+      addSel);
+    const sectorSel = h("select", { class: "input" }, h("option", { value: "" }, "All sectors"), ...d.sectors_all.map((s) => h("option", { value: s }, s)));
+    sectorSel.value = st.sector;
+    sectorSel.addEventListener("change", () => { st.sector = sectorSel.value; loadRansom(); });
+    const groupNote = st.group ? h("span", { class: "tag removable" }, `Group: ${st.group}`, h("button", { onclick: () => { st.group = ""; loadRansom(); } }, "×")) : null;
+
+    // stacked weekly chart
+    const chart = stacked(d.weekly, d.chart_groups);
+    const legend = h("div", { class: "legend" }, ...d.chart_groups.map((g, i) => h("span", {}, h("span", { class: "k-dot", style: `background:${COLORS[i % COLORS.length]}` }), g)));
+
+    const maxG = d.top_groups[0]?.count || 1;
+    box.replaceChildren(...[
+      h("div", { class: "trend-bar wrap" }, chips, h("span", { class: "spacer" }), sectorSel, periodSeg),
+      groupNote ? h("div", { class: "row" }, groupNote) : null,
+      h("div", { class: "kpis static" },
+        kpi("Victims", d.total, `in ${st.rDays} days${countries.length ? ` · ${countries.map(flag).join(" ")}` : " · worldwide"}`),
+        d.comparable
+          ? kpi("Change", pct === null ? "–" : `${delta >= 0 ? "+" : ""}${pct}%`, `vs ${d.prev_total} the ${st.rDays} days before`, delta > 0 ? "crit" : "")
+          : kpi("Change", "–", `history starts ${since(d.covered_from)}, too short to compare`),
+        kpi("Most active", d.top_groups[0]?.group || "–", d.top_groups[0] ? `${d.top_groups[0].count} victims` : "", "hot"),
+        kpi("Top sector", d.top_sectors[0]?.sector || "–", d.top_sectors[0] ? `${d.top_sectors[0].count} victims` : "")),
+      h("section", { class: "card" }, h("div", { class: "card-head" }, h("h2", {}, "Victims per week"), h("span", { class: "spacer" }), legend), chart),
+      h("div", { class: "tgrid two" },
+        h("section", { class: "card" }, h("div", { class: "card-head" }, h("h2", {}, "Groups")),
+          h("ul", { class: "tlist" }, ...d.top_groups.map((g) => h("li", { class: "trow", onclick: () => { st.group = g.group; loadRansom(); } },
+            h("div", { class: "tname" }, h("span", {}, g.group), g.entity ? h("button", { class: "btn small ghost", title: "Profile", onclick: (ev) => { ev.stopPropagation(); openEntity(g.entity); } }, "Profile →") : null),
+            h("span", { class: "hb-track wide" }, h("span", { class: "hb-fill", style: `width:${(g.count / maxG) * 100}%` })),
+            h("div", { class: "tcount" }, g.count),
+            deltaBadge({ count: g.count, prev: g.prev, new: g.prev === 0 && g.count >= 2, spiking: g.prev !== null && g.count >= 3 && g.count >= 2 * g.prev + 1 }))))),
+        h("section", { class: "card" }, h("div", { class: "card-head" }, h("h2", {}, st.allCountries || countries.length !== 1 ? "Sectors & countries" : "Sectors")),
+          ...d.top_sectors.map((s) => hbar(s.sector, s.count, d.top_sectors[0].count)),
+          st.allCountries || countries.length > 1 ? [h("div", { class: "eyebrow gap" }, "Countries"), ...d.top_countries.map((c) => hbar(`${flag(c.country)} ${countryName(c.country)}`, c.count, d.top_countries[0].count))] : null)),
+      h("section", { class: "card" }, h("div", { class: "card-head" }, h("h2", {}, `Latest victims · ${d.recent.length}${d.total > d.recent.length ? ` of ${d.total}` : ""}`), h("span", { class: "spacer" }),
+        h("span", { class: "muted small" }, `Source: ransomware.live · updated ${ago(d.fetched)} · ${d.stored} stored`)),
+        d.recent.length ? h("ul", { class: "victims" }, ...d.recent.map(victimRow)) : h("p", { class: "muted small" }, "No victims with these filters.")),
+    ].filter(Boolean));
+  }
+
+  const kpi = (label, val, sub, cls = "") => h("div", { class: `kpi ${cls}` }, h("div", { class: "k-label" }, label), h("div", { class: "k-val" }, val), h("div", { class: "k-sub" }, sub));
+
+  function stacked(weekly, groups) {
+    const w = 900, hgt = 180, n = weekly.length;
+    const totals = weekly.map((x) => Object.values(x.counts).reduce((a, b) => a + b, 0));
+    const max = Math.max(1, ...totals);
+    const bw = w / n;
+    const root = svg("svg", { class: "bars stacked", viewBox: `0 0 ${w} ${hgt + 22}`, preserveAspectRatio: "none", role: "img" });
+    weekly.forEach((wk, i) => {
+      let y = hgt;
+      groups.forEach((g, gi) => {
+        const v = wk.counts[g] || 0;
+        if (!v) return;
+        const bh = (v / max) * hgt;
+        y -= bh;
+        const r = svg("rect", { x: (i * bw + 2).toFixed(1), y: y.toFixed(1), width: Math.max(1, bw - 4).toFixed(1), height: bh.toFixed(1), fill: COLORS[gi % COLORS.length] });
+        r.append(svg("title", {}, document.createTextNode(`Week of ${wk.week}: ${g} ${v}`)));
+        root.append(r);
+      });
+      if (n <= 27 || i % 2 === 0) {
+        const t = svg("text", { x: (i * bw + bw / 2).toFixed(1), y: hgt + 15, class: "axis", "text-anchor": "middle" });
+        t.textContent = new Date(wk.week).toLocaleDateString(undefined, { day: "numeric", month: "short" });
+        root.append(t);
+      }
+    });
+    return root;
+  }
+
+  paintMode();
+  return { show, openEntity, closeEntity };
+}
