@@ -637,6 +637,7 @@ async function pollStatus() {
       if (fresh.length) toast(`${fresh.length} new high-priority match${fresh.length > 1 ? "es" : ""}`);
     }
     setWatchUnread(s.watch_unread);
+    setFeedProblems(s.feed_problems || []);
     const wfresh = (s.watch_alerts || []).filter((a) => !state.seenAlerts.has(`w${a.id}`));
     wfresh.forEach((a) => state.seenAlerts.add(`w${a.id}`));
     if (wfresh.length && !first) {
@@ -1130,25 +1131,38 @@ $("#kl-add").addEventListener("click", async () => {
   $("#kl-editor").lastElementChild?.querySelector("input.name")?.select();
 });
 
+const FEED_ATTENTION = new Set(["broken", "empty", "quiet"]);
+const FEED_STATE = { failing: "warn", broken: "err", empty: "err", quiet: "warn2", pending: "pending", off: "pending" };
 function renderFeeds() {
   const cats = [...new Set(state.feeds.map((f) => f.category))].sort();
-  const errs = state.feeds.filter((f) => f.enabled && f.last_status === "error").length;
-  $("#feed-summary").textContent = `${state.feeds.filter((f) => f.enabled).length} active · ${state.feeds.length} total` + (errs ? ` · ${errs} with errors` : "");
+  const bad = state.feeds.filter((f) => FEED_ATTENTION.has(f.health?.state));
+  $("#feed-summary").textContent = `${state.feeds.filter((f) => f.enabled).length} active · ${state.feeds.length} total` + (bad.length ? ` · ${bad.length} need${bad.length === 1 ? "s" : ""} attention` : " · all healthy");
+  setFeedProblems(bad.map((f) => ({ name: f.name, label: f.health.label })));
   $("#cat-options").replaceChildren(...cats.map((c) => h("option", { value: c })));
-  $("#feed-rows").replaceChildren(...state.feeds.map((f) => {
+  // feeds that need attention first, then the usual order (category, name)
+  const rank = (f) => (FEED_ATTENTION.has(f.health?.state) ? 0 : f.health?.state === "failing" ? 1 : 2);
+  const ordered = [...state.feeds].sort((a, b) => rank(a) - rank(b));
+  $("#feed-rows").replaceChildren(...ordered.map((f) => {
     const on = h("input", { type: "checkbox" });
     on.checked = f.enabled;
     on.addEventListener("change", async () => { await api(`/api/feeds/${f.id}`, { method: "PATCH", body: { enabled: on.checked } }); await loadMeta(); loadArticles(); });
     const cat = h("input", { class: "input", value: f.category, list: "cat-options" });
     cat.addEventListener("change", async () => { await api(`/api/feeds/${f.id}`, { method: "PATCH", body: { category: cat.value } }); await loadMeta(); });
-    const st = f.last_status || "pending";
-    return h("tr", {},
+    const hl = f.health || { state: "pending", label: "Not fetched yet", detail: "" };
+    const check = h("button", { class: "icon-btn tiny fh-check", title: "Fetch this feed now", "aria-label": `Fetch ${f.name} now`, onclick: async () => {
+      check.disabled = true; check.classList.add("spin");
+      try { await api(`/api/feeds/${f.id}/refresh`, { method: "POST" }); state.feeds = await api("/api/feeds"); renderFeeds(); }
+      catch (e) { toast(e.message); check.disabled = false; check.classList.remove("spin"); }
+    } }, icon("refresh"));
+    return h("tr", { class: FEED_ATTENTION.has(hl.state) ? "attention" : hl.state === "failing" ? "failing" : "" },
       h("td", {}, h("label", { class: "switch" }, on, h("span"))),
       h("td", {}, ext(f.url, f.name)),
       h("td", {}, cat),
-      h("td", { class: "num" }, String(f.articles)),
+      h("td", { class: "num" }, String(f.articles), h("span", { class: "unit" }, f.articles === 1 ? " story" : " stories")),
       h("td", { title: f.last_fetch || "" }, ago(f.last_fetch)),
-      h("td", { title: f.last_error || "" }, h("span", { class: `st ${st === "error" ? "err" : st === "pending" ? "pending" : ""}` }, st === "error" ? f.last_error : st)),
+      h("td", { class: "feed-health", title: [hl.label, hl.detail].filter(Boolean).join("\n") },
+        h("div", { class: "fh-line" }, h("span", { class: `st ${FEED_STATE[hl.state] || ""}` }, hl.label), f.enabled ? check : null),
+        hl.detail ? h("div", { class: "fh-detail" }, hl.detail) : null),
       h("td", {}, h("button", { class: "btn small ghost danger", onclick: async () => {
         if (!confirm(`Remove feed “${f.name}” and its ${f.articles} stored articles?`)) return;
         await api(`/api/feeds/${f.id}`, { method: "DELETE" }); await loadMeta(); renderFeeds(); loadArticles();
@@ -1174,6 +1188,11 @@ $("#feed-add").addEventListener("submit", async (e) => {
 
 // ---------- trends -------------------------------------------------------------------
 function setWatchUnread(n) { $("#tab-watch-unread").textContent = n || ""; }
+function setFeedProblems(list) {
+  const n = list.length ? String(list.length) : "";
+  const tip = list.length ? `Feeds that need attention:\n${list.map((p) => `${p.name}: ${p.label}`).join("\n")}` : "";
+  for (const id of ["#tab-admin-warn", "#nav-feeds-warn"]) { $(id).textContent = n; $(id).title = tip; }
+}
 const watchesUI = initWatches({
   openArticle: (id) => { showTab("news"); jumpTo(id); },
   openLookup: (text) => openLookup(text),

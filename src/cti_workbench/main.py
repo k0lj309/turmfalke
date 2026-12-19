@@ -20,7 +20,7 @@ from fastapi import Body, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import backup, fetcher, ioc, ransomware, remote, trends, watches
+from . import backup, fetcher, health, ioc, ransomware, remote, trends, watches
 from .entities import BY_ID as ENTITY_BY_ID, ENTITIES
 from .settings import DEFAULTS as SETTING_DEFAULTS, LOOKUP_TYPES, get_settings, update_settings
 from .db import Database
@@ -96,6 +96,12 @@ def create_app(
                             await asyncio.to_thread(backup.make_backup, db, _export_config())
                         except Exception:
                             log.exception("backup failed")
+                try:  # watches that read the full story: fetch the new pages first
+                    todo = await asyncio.to_thread(watches.fulltext_candidates, db)
+                    if todo:
+                        result["fulltext_read"] = await fetcher.fill_fulltext(db, todo)
+                except Exception:
+                    log.exception("full text for watches failed")
                 try:  # watches: new hits into the alert inbox
                     result["watch_alerts"] = await asyncio.to_thread(watches.run, db, index.of)
                 except Exception:
@@ -489,7 +495,15 @@ def create_app(
             "(SELECT COUNT(*) FROM articles a WHERE a.feed_id = f.id AND a.read = 0) AS unread "
             "FROM feeds f ORDER BY f.category, f.name"
         )
-        return [dict(r) | {"enabled": bool(r["enabled"])} for r in rows]
+        hl = health.feeds(db)
+        return [dict(r) | {"enabled": bool(r["enabled"]), "health": hl.get(r["id"])} for r in rows]
+
+    @app.post("/api/feeds/{fid}/refresh")
+    async def refresh_feed(fid: int):
+        if not db.one("SELECT id FROM feeds WHERE id = ?", (fid,)):
+            raise HTTPException(404, "no such feed")
+        await do_refresh(fid)
+        return {"health": health.feeds(db).get(fid)}
 
     @app.post("/api/feeds")
     async def add_feed(body: dict = Body(...)):
@@ -643,6 +657,7 @@ def create_app(
             "alerts": [],
             "watch_unread": watches.unread(db),
             "watch_alerts": [],
+            "feed_problems": [{"name": p["name"], "label": p["label"]} for p in health.attention(db)],
         }
         if since:
             out["watch_alerts"] = watches.new_since(db, since)

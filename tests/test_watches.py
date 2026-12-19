@@ -113,7 +113,57 @@ def test_api(tmp_path):
         assert c.patch(f"/api/watches/{w['id']}", json={"enabled": False}, headers=W).json()["enabled"] is False
         assert c.patch(f"/api/watches/{w['id']}", json={"spec": {"q": "OR"}}, headers=W).status_code == 400
         exported = c.get("/api/admin/export").json()
-        assert exported["watches"] == [{"name": "Ivanti", "kind": "query", "spec": {"q": "Ivanti", "categories": []}, "enabled": False}]
+        assert exported["watches"] == [{"name": "Ivanti", "kind": "query", "spec": {"q": "Ivanti", "categories": [], "fulltext": False}, "enabled": False}]
         assert c.delete(f"/api/watches/{w['id']}", headers=W).json()["ok"]
         r = c.post("/api/admin/import", json=exported, headers=W).json()
         assert r["added_watches"] == 1 and json.loads(db.one("SELECT spec FROM watches")["spec"])["q"] == "Ivanti"
+
+
+def test_fulltext_watches(tmp_path, monkeypatch):
+    import asyncio
+    from cti_workbench import fetcher
+
+    db = Database(tmp_path / "w.db")
+    news = db.one("SELECT id FROM feeds WHERE category = 'News' LIMIT 1")["id"]
+    leak = db.one("SELECT id FROM feeds WHERE category = 'Ransomware' LIMIT 1")["id"]
+    plain = watches.create(db, "Ivanti", "query", {"q": "Ivanti"})
+    deep = watches.create(db, "Ivanti deep", "query", {"q": "Ivanti", "fulltext": True})
+    actor = watches.create(db, "APT28", "entity", {"entity": "apt28", "fulltext": True})
+    assert watches.fulltext_candidates(db) == []                         # nothing new yet
+    _article(db, news, "a1", "Patch Tuesday roundup", fetched=iso(seconds=0))
+    _article(db, leak, "a2", "Leak post", fetched=iso(seconds=0))
+    _article(db, news, "a3", "Old story", fetched=iso(seconds=0), published=iso(days=30))
+    assert [r["id"] for r in watches.fulltext_candidates(db)] == ["a1"]  # not the leak feed, not old news
+
+    pages = {"https://news.example/a1": "The update also fixes Ivanti EPMM. Forest Blizzard used the flaw."}
+
+    async def fake_text(url):
+        if url not in pages:
+            raise RuntimeError("HTTP 404")
+        return pages[url]
+
+    monkeypatch.setattr(fetcher, "fetch_article_text", fake_text)
+    todo = watches.fulltext_candidates(db) + [{"id": "a3", "link": "https://news.example/missing"}]
+    assert asyncio.run(fetcher.fill_fulltext(db, todo)) == 1
+    assert db.one("SELECT content FROM articles WHERE id = 'a3'")["content"] == ""  # not retried
+    assert watches.fulltext_candidates(db) == []
+
+    watches.run(db, EntityIndex().of)
+    got = {r["watch_id"]: r["detail"] for r in db.query("SELECT watch_id, detail FROM alerts")}
+    assert plain not in got                                                # headline only: no match
+    assert "full text" in got[deep] and "full text" in got[actor]           # alias found in the story
+
+
+def test_story_text_skips_sidebars():
+    from cti_workbench.ioc import html_to_text
+
+    page = ("<html><body><header>Menu LockBit</header><nav>APT28</nav><div class='wrap'><article class='post'>"
+            "<h1>Fortinet zero-day</h1><p>" + "Attackers exploit FortiWeb in the wild. " * 15 + "</p>"
+            "<div class='share-buttons'>Share</div></article><aside>Volt Typhoon</aside>"
+            "<div class='related-posts'>Akira victim</div></div><footer>Turla</footer></body></html>")
+    text = html_to_text(page, True)
+    assert text.startswith("Fortinet zero-day") and "FortiWeb" in text
+    assert not any(w in text for w in ("LockBit", "APT28", "Share", "Volt Typhoon", "Akira", "Turla"))
+    # no <article>, and a wrapper whose class looks like noise: still returns the story
+    odd = "<div class='comments-enabled'><p>" + "Plain story about Ivanti. " * 20 + "</p></div>"
+    assert "Ivanti" in html_to_text(odd, True)

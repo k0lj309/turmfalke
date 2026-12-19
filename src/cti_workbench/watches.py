@@ -34,6 +34,9 @@ KINDS = ("query", "entity", "ransom", "kev")
 NEW_ARTICLE_DAYS = 7   # a newly fetched article older than this (e.g. a new feed's history) is not news
 NEW_ENTRY_DAYS = 14    # same for leak-site posts and KEV additions
 PREVIEW_DAYS = 30
+FULLTEXT_MAX = 60          # full-text fetches per refresh, at most
+FULLTEXT_CHARS = 120_000   # matching looks at this much of a story
+FULLTEXT_SKIP = {"ransomware"}  # leak-post feed: nothing more to read on the page
 KEEP_READ_DAYS = 90
 
 
@@ -219,12 +222,12 @@ def clean_spec(kind: str, spec: dict) -> dict:
     if kind == "query":
         q = str(spec.get("q") or "").strip()[:2000]
         parse(q)
-        return {"q": q, "categories": _strs(spec.get("categories"))}
+        return {"q": q, "categories": _strs(spec.get("categories")), "fulltext": bool(spec.get("fulltext"))}
     if kind == "entity":
         eid = str(spec.get("entity") or "")
         if eid not in entities.BY_ID:
             raise ValueError("Pick an actor, malware, ransomware group or product from the list")
-        return {"entity": eid}
+        return {"entity": eid, "fulltext": bool(spec.get("fulltext"))}
     if kind == "ransom":
         out = {
             "countries": sorted({c.upper()[:2] for c in _strs(spec.get("countries")) if len(c) >= 2}),
@@ -255,6 +258,7 @@ class Matcher:
         self.rl_groups = {g.lower() for g in ent.rl_groups} if ent else set()
         self.victim_q = re.compile(term_to_regex(spec["q"]) or re.escape(spec["q"]), re.I) if spec.get("q") and kind == "ransom" else None
         self.kev_terms = [(t.upper(), re.compile(term_to_regex(t) or re.escape(t), re.I)) for t in spec.get("terms", [])]
+        self.fulltext = bool(spec.get("fulltext")) and kind in ("query", "entity")
 
     @property
     def uses_articles(self) -> bool:
@@ -265,11 +269,26 @@ class Matcher:
         return self.kind == "ransom" or bool(self.rl_groups)
 
     def article(self, a: dict) -> bool:
+        return self.article_hit(a) is not None
+
+    def article_hit(self, a: dict) -> str | None:
+        """'summary' when the headline or summary matches, 'full text' when only the story's text does."""
         if self.kind == "query":
             if self.cats and a["category"].lower() not in self.cats:
-                return False
-            return self.query.match(a["title"], f"{a['title']}\n{a['summary']}")
-        return self.kind == "entity" and self.spec["entity"] in self.index(a)
+                return None
+            if self.query.match(a["title"], f"{a['title']}\n{a['summary']}"):
+                return "summary"
+            body = self._body(a)
+            return "full text" if body and self.query.match(a["title"], f"{a['title']}\n{a['summary']}\n{body}") else None
+        if self.kind != "entity":
+            return None
+        if self.spec["entity"] in self.index(a):
+            return "summary"
+        body = self._body(a)
+        return "full text" if body and self.spec["entity"] in entities.MATCHER.find(body, a.get("source", "")) else None
+
+    def _body(self, a: dict) -> str:
+        return (a.get("content") or "")[:FULLTEXT_CHARS] if self.fulltext else ""
 
     def victim(self, v: dict) -> bool:
         if self.kind == "entity":
@@ -288,8 +307,9 @@ class Matcher:
         return any(t == k["cve"] or rx.search(hay) for t, rx in self.kev_terms)
 
 
-def _article_alert(a: dict) -> dict:
-    return {"ref": a["id"], "title": a["title"], "link": a["link"], "source": a["source"], "detail": a["category"], "happened": a["published"]}
+def _article_alert(a: dict, how: str = "summary") -> dict:
+    detail = a["category"] + (" · found in the full text" if how == "full text" else "")
+    return {"ref": a["id"], "title": a["title"], "link": a["link"], "source": a["source"], "detail": detail, "happened": a["published"]}
 
 
 def _victim_alert(v: dict) -> dict:
@@ -305,7 +325,7 @@ def _kev_alert(k: dict) -> dict:
 
 
 _ARTICLES = (
-    "SELECT a.id, a.title, a.summary, a.link, a.published, f.name AS source, f.category "
+    "SELECT a.id, a.title, a.summary, a.link, a.published, a.content, f.name AS source, f.category "
     "FROM articles a JOIN feeds f ON f.id = a.feed_id WHERE f.enabled = 1 AND "
 )
 
@@ -320,7 +340,10 @@ def find(db: Database, m: Matcher, *, seen_since: str | None = None, days: int =
             rows = db.query(_ARTICLES + "a.fetched >= ? AND a.published >= ?", (seen_since, _iso(now - timedelta(days=NEW_ARTICLE_DAYS))))
         else:
             rows = db.query(_ARTICLES + "a.published >= ?", (_iso(now - timedelta(days=days)),))
-        hits += [_article_alert(a) for a in map(dict, rows) if m.article(a)]
+        for a in map(dict, rows):
+            how = m.article_hit(a)
+            if how:
+                hits.append(_article_alert(a, how))
     if m.uses_victims:
         if seen_since:
             rows = db.query("SELECT * FROM ransom_victims WHERE seen != '' AND seen >= ? AND discovered >= ?",
@@ -360,6 +383,26 @@ def run(db: Database, entity_index: Callable[[dict], frozenset[str]]) -> int:
     with db.tx() as c:
         c.execute("DELETE FROM alerts WHERE read = 1 AND created < ?", (_iso(_now() - timedelta(days=KEEP_READ_DAYS)),))
     return new
+
+
+def fulltext_candidates(db: Database) -> list[dict]:
+    """New articles whose page should be read before the watches run: only when a watch asks for
+    full text, only stories it could still alert on, each page once."""
+    want = []
+    for w in db.query("SELECT kind, spec, checked FROM watches WHERE enabled = 1 AND kind IN ('query', 'entity')"):
+        spec = json.loads(w["spec"])
+        if spec.get("fulltext"):
+            want.append((w["checked"], {c.lower() for c in spec.get("categories", [])} if w["kind"] == "query" else set()))
+    if not want:
+        return []
+    since = min(c for c, _ in want)
+    cats = set().union(*(c for _, c in want)) if all(c for _, c in want) else None  # None = every category
+    rows = db.query(
+        "SELECT a.id, a.link, lower(f.category) AS cat FROM articles a JOIN feeds f ON f.id = a.feed_id "
+        "WHERE f.enabled = 1 AND a.content IS NULL AND a.fetched >= ? AND a.published >= ? ORDER BY a.fetched DESC",
+        (since, _iso(_now() - timedelta(days=NEW_ARTICLE_DAYS))))
+    keep = [dict(r) for r in rows if (r["cat"] in cats if cats is not None else r["cat"] not in FULLTEXT_SKIP)]
+    return keep[:FULLTEXT_MAX]
 
 
 def unread(db: Database) -> int:

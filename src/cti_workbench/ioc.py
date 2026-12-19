@@ -207,44 +207,95 @@ def detect_type(value: str) -> str | None:
 
 
 class _TextExtractor(HTMLParser):
-    """Collect visible text from an HTML page, skipping scripts, styles, nav."""
+    """Collect visible text from an HTML page. Skips scripts, styles, navigation, sidebars and
+    boxes such as "related stories", comments or share buttons, and keeps the text inside
+    <article> / <main> separately so the story can be told apart from the rest of the page."""
 
-    _SKIP = {"script", "style", "noscript", "svg", "nav", "footer", "header", "form", "iframe"}
-    _BLOCK = {"p", "div", "br", "li", "tr", "h1", "h2", "h3", "h4", "h5", "h6", "pre", "td", "section", "article"}
+    _SKIP = {"script", "style", "noscript", "svg", "nav", "footer", "header", "form", "iframe", "aside", "template", "button"}
+    _BLOCK = {"p", "div", "br", "li", "tr", "h1", "h2", "h3", "h4", "h5", "h6", "pre", "td", "section", "article", "blockquote"}
+    _VOID = {"br", "img", "hr", "input", "meta", "link", "source", "wbr", "area", "col", "embed", "param", "track"}
+    _MAIN = {"article", "main"}
+    # whole parts of class / id names ("related-posts", "sidebar", "share_buttons"), not substrings
+    _NOISE = frozenset("""related sidebar widget widgets comment comments share sharing social newsletter subscribe
+        popular trending promo promoted advert advertisement ads ad sponsored cookie cookies consent breadcrumb
+        breadcrumbs recommended recommendations readmore more-stories author-bio""".split())
 
-    def __init__(self) -> None:
+    def __init__(self, noise: bool = True) -> None:
         super().__init__(convert_charrefs=True)
+        self._use_noise = noise
         self.parts: list[str] = []
+        self.main_parts: list[str] = []
+        self._stack: list[tuple[str, bool, bool]] = []  # (tag, skips, is main)
         self._skip = 0
+        self._main = 0
 
     def handle_starttag(self, tag, attrs):
-        if tag in self._SKIP:
-            self._skip += 1
-        elif tag in self._BLOCK:
-            self.parts.append("\n")
+        if tag in self._VOID:
+            if tag == "br" and not self._skip:
+                self._add("\n")
+            return
+        a = dict(attrs)
+        is_main = tag in self._MAIN or a.get("role") == "main"
+        skips = tag in self._SKIP or (self._use_noise and not is_main and tag in ("div", "section", "ul", "ol", "p", "span") and self._noisy(a))
+        self._stack.append((tag, skips, is_main))
+        self._skip += skips
+        self._main += is_main
+        if tag in self._BLOCK and not self._skip:
+            self._add("\n")
+
+    def _noisy(self, a: dict) -> bool:
+        marker = " ".join(v for k, v in a.items() if k in ("class", "id") and v).lower()
+        return any(part in self._NOISE for part in re.split(r"[\s_-]+", marker)) or "more-stories" in marker or "author-bio" in marker
 
     def handle_endtag(self, tag):
-        if tag in self._SKIP and self._skip:
-            self._skip -= 1
-        elif tag in self._BLOCK:
-            self.parts.append("\n")
+        if not any(t == tag for t, _, _ in self._stack):
+            return  # stray end tag
+        while self._stack:  # close everything left open inside it (sloppy HTML)
+            t, skips, is_main = self._stack.pop()
+            self._skip -= skips
+            self._main -= is_main
+            if t == tag:
+                break
+        if tag in self._BLOCK and not self._skip:
+            self._add("\n")
 
     def handle_data(self, data):
         if not self._skip:
-            self.parts.append(data)
+            self._add(data)
+
+    def _add(self, text: str) -> None:
+        self.parts.append(text)
+        if self._main:
+            self.main_parts.append(text)
 
 
-def html_to_text(html: str) -> str:
-    parser = _TextExtractor()
-    try:
-        parser.feed(html)
-        parser.close()
-    except Exception:  # malformed HTML: keep what we got
-        pass
-    text = "".join(parser.parts)
+def _tidy(text: str) -> str:
     # some feeds double-encode entities ("&amp;#8230;"): decode the leftovers
     if "&" in text:
         text = _html.unescape(text)
     text = re.sub(r"[ \t\r\f\v]+", " ", text)
     text = re.sub(r"\n\s*\n+", "\n\n", text)
     return text.strip()
+
+
+def html_to_text(html: str, main_only: bool = False) -> str:
+    """Visible text of a page. main_only: just the story (<article> / <main>) when the page
+    marks it and it has real content; otherwise the whole page minus navigation and sidebars."""
+    def parse(noise: bool) -> _TextExtractor:
+        parser = _TextExtractor(noise)
+        try:
+            parser.feed(html)
+            parser.close()
+        except Exception:  # malformed HTML: keep what we got
+            pass
+        return parser
+
+    parser = parse(True)
+    if main_only:
+        main = _tidy("".join(parser.main_parts))
+        if len(main) >= 400:
+            return main
+    text = _tidy("".join(parser.parts))
+    if main_only and len(text) < 400:  # the page wraps its story in something that looked like a sidebar
+        text = max(text, _tidy("".join(parse(False).parts)), key=len)
+    return text

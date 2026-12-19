@@ -97,8 +97,9 @@ def strip_emoji(text: str) -> str:
     return re.sub(r"[ \t]{2,}", " ", _EMOJI_RE.sub("", text)).strip()
 
 
-def parse_feed(content: bytes, feed_id: int, max_age_days: int = 60) -> list[tuple]:
-    """Parse feed bytes into rows for the articles table."""
+def parse_feed(content: bytes, feed_id: int, max_age_days: int = 60, counts: dict | None = None) -> list[tuple]:
+    """Parse feed bytes into rows for the articles table. counts, if given, receives
+    'entries': usable stories in the feed, including ones too old to keep."""
     parsed = feedparser.parse(content)
     fetched = now_iso()
     cutoff = datetime.now(timezone.utc) - timedelta(days=max_age_days)
@@ -110,6 +111,8 @@ def parse_feed(content: bytes, feed_id: int, max_age_days: int = 60) -> list[tup
         title = re.sub(r"\s+", " ", strip_emoji(html_to_text(e.get("title") or ""))).strip()
         if not link or not title or urlparse(link).scheme not in ("http", "https"):
             continue
+        if counts is not None:
+            counts["entries"] = counts.get("entries", 0) + 1
         ts = _entry_time(e)
         if ts and ts > datetime.now(timezone.utc) + timedelta(days=1):
             ts = None  # some feeds put future dates
@@ -185,6 +188,7 @@ async def fetch_feed(db: Database, client: httpx.AsyncClient, feed, keep_days: i
     if feed["last_modified"]:
         headers["If-Modified-Since"] = feed["last_modified"]
     new = 0
+    items = None  # stories in the response; None = not parsed (304 or error)
     status, error = "ok", None
     etag, lastmod = feed["etag"], feed["last_modified"]
     try:
@@ -194,7 +198,9 @@ async def fetch_feed(db: Database, client: httpx.AsyncClient, feed, keep_days: i
         elif resp.status_code >= 400:
             status, error = "error", f"HTTP {resp.status_code}"
         else:
-            rows = await asyncio.to_thread(parse_feed, resp.content, feed["id"], keep_days)
+            counts: dict = {}
+            rows = await asyncio.to_thread(parse_feed, resp.content, feed["id"], keep_days, counts)
+            items = counts.get("entries", 0)
             if not rows and b"<" not in resp.content[:200]:
                 status, error = "error", "not a feed"
             with db.tx() as c:
@@ -215,11 +221,17 @@ async def fetch_feed(db: Database, client: httpx.AsyncClient, feed, keep_days: i
             lastmod = resp.headers.get("last-modified")
     except Exception as exc:  # network errors, parse errors
         status, error = "error", f"{type(exc).__name__}: {exc}"[:300]
+    now = now_iso()
     with db.tx() as c:
         c.execute(
             "UPDATE feeds SET last_fetch=?, last_status=?, last_error=?, etag=?, last_modified=? WHERE id=?",
-            (now_iso(), status, error, etag, lastmod, feed["id"]),
+            (now, status, error, etag, lastmod, feed["id"]),
         )
+        if status == "error":
+            c.execute("UPDATE feeds SET fails = fails + 1, fail_since = COALESCE(fail_since, ?) WHERE id = ?", (now, feed["id"]))
+        else:
+            c.execute("UPDATE feeds SET fails = 0, fail_since = NULL, last_ok = ?, last_items = COALESCE(?, last_items) WHERE id = ?",
+                      (now, items, feed["id"]))
     return {"feed": feed["name"], "status": status, "new": new, "error": error}
 
 
@@ -329,7 +341,26 @@ async def fetch_article_text(url: str) -> str:
         ctype = resp.headers.get("content-type", "")
         if "html" not in ctype and "xml" not in ctype and "text" not in ctype:
             raise ValueError(f"not a web page ({ctype or 'unknown type'})")
-        return await asyncio.to_thread(html_to_text, resp.text)
+        return await asyncio.to_thread(html_to_text, resp.text, True)
+
+
+async def fill_fulltext(db: Database, rows: list[dict], concurrency: int = 4) -> int:
+    """Fetch and store the story text of these articles (id, link). A page that can't be read
+    is stored as '' so it isn't tried again. Returns how many pages were read."""
+    sem = asyncio.Semaphore(concurrency)
+
+    async def one(r):
+        async with sem:
+            try:
+                return r["id"], (await fetch_article_text(r["link"]))[:200_000]
+            except Exception as exc:
+                log.info("full text of %s: %s", r["link"], exc)
+                return r["id"], ""
+
+    got = await asyncio.gather(*(one(r) for r in rows))
+    with db.tx() as c:
+        c.executemany("UPDATE articles SET content = ? WHERE id = ? AND content IS NULL", [(t, aid) for aid, t in got])
+    return sum(1 for _, t in got if t)
 
 
 def kev_info(db: Database, cves: list[str]) -> dict[str, dict]:

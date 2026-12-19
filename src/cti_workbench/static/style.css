@@ -430,6 +430,17 @@ table.feeds td .input { padding: 4px 8px; width: 100%; max-width: 160px; }
 .st.err { color: #ff6b6f; }
 .st.err::before { background: var(--red-5); }
 .st.pending::before { background: var(--gray-6); }
+.st.warn::before { background: var(--yellow-5); }
+.st.warn2 { color: var(--orange-4); }
+.st.warn2::before { background: var(--orange-5); }
+[data-theme="light"] .st.warn2 { color: var(--orange-6); }
+.feed-health { min-width: 220px; }
+.fh-line { display: flex; align-items: center; gap: 6px; }
+.fh-detail { font-size: 12px; color: var(--muted); margin-top: 2px; max-width: 340px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+table.feeds tr.attention td { background: color-mix(in srgb, var(--red-5) 7%, transparent); }
+.icon-btn.spin .ic { animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.pill.warn { background: var(--orange-5); color: #fff; }
 
 
 /* ---------- admin ---------- */
@@ -889,4 +900,28 @@ a.w-title:hover { text-decoration: underline; }
   .w-head h1 { font-size: 19px; flex-basis: 100%; }
   .w-alerts > li { padding: 11px 12px; gap: 10px; }
   .w-editor { min-width: 0; }
+}
+
+.admin-nav button .pill { margin-left: auto; }
+
+/* feed health: the fetch-now button shows on problem rows, elsewhere on hover */
+table.feeds .fh-check { opacity: 0; }
+table.feeds .unit { display: none; }
+table.feeds tr:hover .fh-check, table.feeds tr.attention .fh-check, table.feeds tr.failing .fh-check, table.feeds .fh-check:focus-visible { opacity: 1; }
+@media (max-width: 700px), (max-height: 500px) and (pointer: coarse) {
+  .feed-health { min-width: 0; }
+  .fh-detail { white-space: normal; max-width: none; }
+  table.feeds tr:not(.attention):not(.failing) .fh-check { display: none; }
+  /* each feed as a small card: switch · name · stories · remove, status underneath */
+  table.feeds thead { display: none; }
+  table.feeds, table.feeds tbody { display: block; }
+  table.feeds tr { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; column-gap: 12px; row-gap: 4px; align-items: center; padding: 10px 6px; border-bottom: 1px solid var(--line); }
+  table.feeds td { border: 0; padding: 0; background: none !important; }
+  table.feeds td:nth-child(4) { color: var(--muted); font-size: 12px; }
+  table.feeds td:nth-child(1), table.feeds td:nth-child(2) { grid-row: 1; }
+  table.feeds td:nth-child(4) { grid-row: 1; grid-column: 3; }
+  table.feeds td:nth-child(7) { grid-row: 1; grid-column: 4; }
+  table.feeds td:nth-child(6) { grid-row: 2; grid-column: 2 / -1; }
+  table.feeds .unit { display: inline; }
+  table.feeds tr.attention { background: color-mix(in srgb, var(--red-5) 7%, transparent); border-radius: var(--r-sm); }
 }

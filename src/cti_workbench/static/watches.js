@@ -22,8 +22,9 @@ export function initWatches({ openArticle, openLookup, categories, settings, onU
 
   function describe(w) {
     const s = w.spec;
-    if (w.kind === "query") return s.q + (s.categories?.length ? ` · in ${s.categories.join(", ")}` : "");
-    if (w.kind === "entity") return (st.entities || []).find((e) => e.id === s.entity)?.name || s.entity;
+    const deep = s.fulltext ? " · full text" : "";
+    if (w.kind === "query") return s.q + (s.categories?.length ? ` · in ${s.categories.join(", ")}` : "") + deep;
+    if (w.kind === "entity") return ((st.entities || []).find((e) => e.id === s.entity)?.name || s.entity) + deep;
     if (w.kind === "ransom") return [s.countries?.join(", "), s.sectors?.join(", "), s.groups?.join(", "), s.q && `“${s.q}”`].filter(Boolean).join(" · ");
     return s.terms.join(", ");
   }
@@ -138,6 +139,11 @@ export function initWatches({ openArticle, openLookup, categories, settings, onU
     const ents = await entitiesList().catch(() => []);
     const inputs = {};
 
+    const deepSwitch = (on) => {
+      inputs.fulltext = h("input", { type: "checkbox" }); inputs.fulltext.checked = !!on;
+      return h("div", { class: "w-field" }, h("label", { class: "switch" }, inputs.fulltext, h("span"), "Also search the full story"),
+        h("span", { class: "f-help" }, "Kestrel then opens each new article once and reads the story itself, without menus and sidebars. Finds more, but each article page gets a normal visit from Kestrel."));
+    };
     const field = (label, help, ctl) => h("label", { class: "w-field" }, h("span", { class: "f-label" }, label), ctl, help ? h("span", { class: "f-help" }, help) : null);
     function drawFields() {
       const s = kind === w.kind ? w.spec : {};
@@ -150,12 +156,12 @@ export function initWatches({ openArticle, openLookup, categories, settings, onU
           const b = h("button", { type: "button", class: "chip" + (cats.has(c) ? " active" : ""), onclick: () => { cats.has(c) ? cats.delete(c) : cats.add(c); b.classList.toggle("active"); } }, c);
           return b;
         }));
-        fields.replaceChildren(field("Search", SYNTAX, inputs.q), field("Only in categories", "None selected = all feeds", chips));
+        fields.replaceChildren(field("Search", SYNTAX, inputs.q), field("Only in categories", "None selected = all feeds", chips), deepSwitch(s.fulltext));
       } else if (kind === "entity") {
         const dl = h("datalist", { id: "w-entities" }, ...ents.map((e) => h("option", { value: e.name }, `${e.type}${e.aliases.length ? " · " + e.aliases.slice(0, 3).join(", ") : ""}`)));
         inputs.entity = h("input", { class: "input", list: "w-entities", placeholder: "APT28, Akira, Fortinet…", autocomplete: "off" });
         inputs.entity.value = ents.find((e) => e.id === s.entity)?.name || "";
-        fields.replaceChildren(field("Actor, malware, ransomware group or vendor", "Matches the name and all its aliases. For a ransomware group, its new leak-site victims count too.", inputs.entity), dl);
+        fields.replaceChildren(field("Actor, malware, ransomware group or vendor", "Matches the name and all its aliases. For a ransomware group, its new leak-site victims count too.", inputs.entity), dl, deepSwitch(s.fulltext));
       } else if (kind === "ransom") {
         const mk = (key, ph, val) => (inputs[key] = h("input", { class: "input", placeholder: ph, value: val || "" }));
         fields.replaceChildren(
@@ -173,11 +179,11 @@ export function initWatches({ openArticle, openLookup, categories, settings, onU
     }
 
     function spec() {
-      if (kind === "query") return { q: inputs.q.value.trim(), categories: [...inputs.cats] };
+      if (kind === "query") return { q: inputs.q.value.trim(), categories: [...inputs.cats], fulltext: inputs.fulltext.checked };
       if (kind === "entity") {
         const v = inputs.entity.value.trim().toLowerCase();
         const e = ents.find((x) => x.name.toLowerCase() === v || x.aliases.some((a) => a.toLowerCase() === v));
-        return { entity: e?.id || "" };
+        return { entity: e?.id || "", fulltext: inputs.fulltext.checked };
       }
       if (kind === "ransom") return { countries: list(inputs.countries.value), sectors: list(inputs.sectors.value), groups: list(inputs.groups.value), q: inputs.q.value.trim() };
       return { terms: list(inputs.terms.value) };
@@ -205,7 +211,8 @@ export function initWatches({ openArticle, openLookup, categories, settings, onU
           r.items.length ? h("ul", { class: "w-alerts compact" }, ...r.items.slice(0, 10).map((a) =>
             h("li", {}, h("div", { class: "w-main" }, h("span", { class: "w-title" }, a.title),
               h("div", { class: "w-meta" }, h("span", {}, a.source), a.detail ? h("span", {}, a.detail) : null, h("span", {}, ago(a.happened))))))) : null,
-          h("p", { class: "muted small" }, "Saved watches only alert on new items from the next refresh on.")].filter(Boolean));
+          h("p", { class: "muted small" }, "Saved watches only alert on new items from the next refresh on." +
+            (inputs.fulltext?.checked && kind !== "ransom" && kind !== "kev" ? " The test reads only stories Kestrel already opened; from now on every new story is read in full." : ""))].filter(Boolean));
       } catch (e) { showErr(e.message); } finally { testBtn.disabled = false; }
     } }, "Test on the last 30 days");
 

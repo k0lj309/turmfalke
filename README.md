@@ -45,7 +45,7 @@ Kestrel has four tabs.
 
 **Watches**: saved searches that alert you. See [What an alert looks like](#what-an-alert-looks-like).
 
-**Admin**: all settings, keyword lists, feeds, lookup services, device access, backups, export/import.
+**Admin**: all settings, keyword lists, feeds (with a health check per feed), lookup services, device access, backups, export/import.
 
 **Everywhere** there is the **indicator lookup** (key `L`). Paste one indicator, a whole report or a log, defanged values like `evil[.]com` included. You get every IP, domain, URL, hash, CVE, ATT&CK ID, ASN and email address in it, with lookup links and "Copy" / "Copy defanged".
 
@@ -92,6 +92,8 @@ With the **bell** in the top right turned on, you also get a **desktop notificat
 | **Ransomware victims** | a new victim matches country, sector, group or name | DE, AT, CH · Manufacturing |
 | **CISA KEV** | CISA adds a matching CVE, vendor or product to the KEV catalog | `Fortinet`, `Citrix NetScaler`, `CVE-2026-12345` |
 
+**Also search the full story** (search and actor watches): by default a watch sees what the feed delivers, usually the headline and a short teaser. With this switch on, Kestrel opens each new article once and reads the story itself (menus, sidebars, "related stories" and comments are left out), so a vendor or actor named only in the fifth paragraph still alerts. Such alerts say "found in the full text". The **Test** button can only use stories Kestrel has already read.
+
 Create watches with **+ New watch** in the Watches tab, or with the **Watch** buttons: next to the News search (takes the search text), on every actor profile, and on the ransomware page (takes the filters). **Test on the last 30 days** shows what the watch would have found before you save it.
 
 **Search syntax**:
@@ -118,8 +120,9 @@ flowchart LR
 1. **Feeds**: up to 8 at a time. Kestrel sends `If-None-Match` / `If-Modified-Since`, so unchanged feeds transfer nothing. Each article is stored once, unique per feed and link. An entry without a date gets the time it was first fetched.
 2. **KEV**: the full KEV catalog from CISA (JSON) is loaded at most every 12 hours. Kestrel records when each CVE first appeared.
 3. **Ransomware**: the newest victims on every fetch, plus the current month's list every 12 hours. Here too Kestrel records when each victim first appeared.
-4. **Watches**: each active watch looks only at what arrived since its last run, and every match enters the inbox once. The very first KEV download, the backlog of a newly added feed, and articles older than a week never alert. A new watch won't flood you with old items.
-5. **Backup**: once a day (see [Backups](#backups)).
+4. **Full text**: only if a watch has "Also search the full story" on: the pages of the new articles are read, at most 60 per fetch, 4 at a time, each page once (a page that can't be read isn't tried again). Leak-site posts are skipped.
+5. **Watches**: each active watch looks only at what arrived since its last run, and every match enters the inbox once. The very first KEV download, the backlog of a newly added feed, and articles older than a week never alert. A new watch won't flood you with old items.
+6. **Backup**: once a day (see [Backups](#backups)).
 
 ### Why an article is at the top
 
@@ -159,6 +162,20 @@ To avoid false matches:
 - Ransomware leak posts don't count toward news trends; they're counted in the victim tracker.
 - **"Rising"/"new" badges** appear only once there is enough history to compare: two full periods of collected data. Until then Kestrel says when they start.
 
+### Feed health
+
+Feeds break quietly: a site moves its feed, blocks automated requests or stops updating. Admin → **Feeds** checks every feed after each fetch:
+
+| Status | Meaning |
+|---|---|
+| **OK** | fetching works; shows how often the feed usually posts and when the newest story arrived |
+| **Last fetch failed** | one or a few failures, often a short outage; nothing to do yet |
+| **Failing for …** | fetching has failed for at least 6 hours and 3 tries in a row (the error is shown) |
+| **Lists no stories** | the address answers but contains no stories: the feed has probably moved |
+| **No new story for …** | fetching works, but nothing new for much longer than usual: at least a week, and at least 4 times the feed's usual gap between stories |
+
+How often a feed "usually" posts comes from the dates of its own stories over the last 30 days, so it works from the first day. The last three need attention: they go to the top of the list, and a count appears on the Admin tab. The refresh button on a row fetches that feed right away.
+
 ### Indicators
 
 - **In articles**, domains and URLs count only when they are defanged (`evil[.]com`, `hxxp://`). Otherwise every news page would produce dozens of harmless domains. IPs, hashes, CVEs and so on are always recognised.
@@ -175,7 +192,7 @@ Kestrel sends **nothing** to vendors, analytics services or its developer. There
 | CISA (`cisa.gov`) | at most every 12 hours | a request for the public KEV catalog |
 | ransomware.live (`api.ransomware.live`) | on every fetch, plus the monthly list every 12 hours | requests for public victim lists |
 | FIRST EPSS (`api.first.org`) | when you open an article that names CVEs; cached for 24 hours | **only the CVE IDs**, e.g. `CVE-2026-1234` |
-| An article's web page | only when you ask for the full text (`E`, "Read reports") | a request for the article URL. Public internet addresses only, never your home network. |
+| An article's web page | when you ask for the full text (`E`, "Read reports"), or for new articles while a watch has "Also search the full story" on (at most 60 per fetch, each page once) | a request for the article URL, like a normal page visit. Public internet addresses only, never your home network. |
 | Lookup services (VirusTotal, Shodan, urlscan …) | **only when you click a link** | the indicator is part of the link your browser opens |
 | Tailscale | only with phone access or the homelab | connects your devices to each other. Content is end-to-end encrypted (WireGuard); Tailscale can't see it. |
 
@@ -187,7 +204,7 @@ Everything is in `data/workbench.db`, in the project folder or the Docker volume
 
 | Data | Kept for |
 |---|---|
-| Articles (title, link, summary, read/starred, your notes, full text if fetched) | 60 days (adjustable, 7–730). Starred articles and articles with a note are kept. |
+| Articles (title, link, summary, read/starred, your notes, story text if read) | 60 days (adjustable, 7–730). Starred articles and articles with a note are kept. |
 | Feeds, keyword lists, watches, settings, device sign-in token | until you change or delete them |
 | Watch alerts | read ones 90 days, unread ones until you read them |
 | KEV catalog / EPSS scores | KEV always complete and current / EPSS as a 24-hour cache |
@@ -210,7 +227,8 @@ The `data/` folder is excluded from git (`.gitignore`), so your data never ends 
 
 So you know what you can rely on and what you can't:
 
-- **Headline and summary only**: recognition sees what the feed delivers, usually a short teaser. Anything that appears only deep in the article is missed unless you fetch the full text.
+- **Headline and summary only**: recognition, trends and keyword lists see what the feed delivers, usually a short teaser. Anything that appears only deep in the article is missed, unless a watch reads the full story or you fetch it with `E`.
+- **Full text is a best effort**: some sites block automated visits or load the story with JavaScript; then the watch only sees the teaser. Pages that name many actors in passing (overviews, "how to" guides) can match too.
 - **The name catalog is curated**: Kestrel only recognises new groups once they're added to `entities.py`. Generic words like "Russian" or "China-nexus" are deliberately not mapped to an actor.
 - **Ransomware data is criminals' claims**: it comes from leak sites (via ransomware.live). It isn't verified and can be duplicated, wrong or late.
 - **Trends need history**: there are no comparison figures in the first weeks.
@@ -320,7 +338,8 @@ Python 3.11+ with FastAPI, SQLite, httpx and feedparser. The interface is plain 
 | `entities.py` | actors, malware, ransomware groups and products with aliases |
 | `trends.py` | trend counts and profile pages |
 | `ransomware.py` | victims from ransomware.live |
-| `watches.py` | watches: search language, checks after every fetch, alert inbox |
+| `watches.py` | watches: search language, checks after every fetch, full-text option, alert inbox |
+| `health.py` | feed health: broken, empty and quiet feeds |
 | `ioc.py` | indicators from text and HTML |
 | `remote.py`, `backup.py`, `settings.py`, `db.py` | device access, backups, settings, database |
 | `static/` | interface: `app.js` (News, Admin), `trends.js`, `watches.js`, `tools.js` (lookup services), `style.css` |

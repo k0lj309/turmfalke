@@ -124,6 +124,11 @@ class Database:
                 cols = {r[1] for r in c.execute(f"PRAGMA table_info({table})")}
                 if "seen" not in cols:
                     c.execute(f"ALTER TABLE {table} ADD COLUMN seen TEXT NOT NULL DEFAULT ''")
+            # feed health: last good fetch, current error streak, stories in the last good response
+            cols = {r[1] for r in c.execute("PRAGMA table_info(feeds)")}
+            for col, decl in (("last_ok", "TEXT"), ("fail_since", "TEXT"), ("fails", "INTEGER NOT NULL DEFAULT 0"), ("last_items", "INTEGER")):
+                if col not in cols:
+                    c.execute(f"ALTER TABLE feeds ADD COLUMN {col} {decl}")
         self._seed()
         self._dedupe_links()
 
