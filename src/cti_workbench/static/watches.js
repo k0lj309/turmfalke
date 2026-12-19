@@ -92,8 +92,23 @@ export function initWatches({ openArticle, openLookup, categories, settings, onU
       r.items.length
         ? h("ul", { class: "w-alerts" }, ...r.items.map((a) => alertRow(a, !st.sel)))
         : h("div", { class: "empty-state" }, h("div", { class: "big" }, st.watches.length ? "Nothing here yet" : "No watches yet"),
-            st.watches.length ? "New hits appear after the next feed refresh." : "Create one with “+ New watch”."),
+            st.watches.length ? h("p", {}, "A watch alerts on what arrives after you create it, so new hits appear after the next feed refresh.") : "Create one with “+ New watch”.",
+            st.watches.length && !st.unreadOnly ? backfillBtn(w ? [w] : st.watches.filter((x) => x.enabled)) : null),
     );
+  }
+
+  // Fill the inbox with real matches from the last week: see what a watch catches without waiting.
+  function backfillBtn(list) {
+    const btn = h("button", { class: "btn small", onclick: async () => {
+      btn.disabled = true;
+      let added = 0;
+      try {
+        for (const w of list) added += (await api(`/api/watches/${w.id}/backfill`, { method: "POST", body: { days: 7 } })).added;
+        toast(added ? `Added ${added} match${added === 1 ? "" : "es"} from the last 7 days` : "No matches in the last 7 days either");
+        show();
+      } catch (e) { toast(e.message); btn.disabled = false; }
+    } }, icon("refresh"), "Show matches from the last 7 days");
+    return list.length ? btn : null;
   }
 
   function alertRow(a, showWatch) {
@@ -216,6 +231,7 @@ export function initWatches({ openArticle, openLookup, categories, settings, onU
       } catch (e) { showErr(e.message); } finally { testBtn.disabled = false; }
     } }, "Test on the last 30 days");
 
+    const startWith = h("input", { type: "checkbox" }); startWith.checked = true;
     const saveBtn = h("button", { type: "button", class: "btn primary", onclick: async () => {
       showErr("");
       const sp = spec();
@@ -224,7 +240,9 @@ export function initWatches({ openArticle, openLookup, categories, settings, onU
         const saved = existing
           ? await api(`/api/watches/${existing.id}`, { method: "PATCH", body })
           : await api("/api/watches", { method: "POST", body });
-        closeModal(); toast(existing ? "Watch saved" : `Watching: ${saved.name}`);
+        let added = 0;
+        if (!existing && startWith.checked) added = (await api(`/api/watches/${saved.id}/backfill`, { method: "POST", body: { days: 7 } })).added;
+        closeModal(); toast(existing ? "Watch saved" : `Watching: ${saved.name}` + (startWith.checked ? ` · ${added} match${added === 1 ? "" : "es"} from the last 7 days` : ""));
         st.sel = saved.id; show();
       } catch (e) { showErr(e.message); }
     } }, existing ? "Save" : "Create watch");
@@ -245,7 +263,10 @@ export function initWatches({ openArticle, openLookup, categories, settings, onU
 
     drawFields();
     modal(existing ? "Edit watch" : "New watch", h("div", { class: "w-editor" },
-      kindSeg, name, fields, err,
+      kindSeg, name, fields,
+      existing ? null : h("div", { class: "w-field" }, h("label", { class: "switch" }, startWith, h("span"), "Start with matches from the last 7 days"),
+        h("span", { class: "f-help" }, "Off: the inbox starts empty and only new hits appear from now on.")),
+      err,
       h("div", { class: "w-buttons" }, testBtn, h("span", { class: "spacer" }),
         existing ? h("label", { class: "switch" }, enabled, h("span"), "Active") : null, delBtn, saveBtn),
       result));

@@ -925,3 +925,37 @@ table.feeds tr:hover .fh-check, table.feeds tr.attention .fh-check, table.feeds 
   table.feeds .unit { display: inline; }
   table.feeds tr.attention { background: color-mix(in srgb, var(--red-5) 7%, transparent); border-radius: var(--r-sm); }
 }
+
+/* trends: CVE product line, EPSS */
+.tname-wrap { min-width: 0; }
+.tsub { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+.tsub > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; max-width: 210px; }
+.tsub .tag { flex: none; font-size: 10.5px; padding: 0 5px; line-height: 16px; }
+.tname.cve > span:first-child { overflow: visible; flex: none; font-variant-numeric: tabular-nums; }
+.tag.epss { background: var(--surface-2); border-color: var(--line-2); color: var(--text-2); font-variant-numeric: tabular-nums; }
+.tag.epss.hot { background: color-mix(in srgb, var(--orange-5, #f25607) 14%, transparent); border-color: color-mix(in srgb, var(--orange-5, #f25607) 45%, transparent); color: var(--orange-5, #f25607); }
+
+/* trends: heatmap */
+.heatmap { --hm-name: minmax(110px, 210px); padding: 14px 16px 12px; overflow: hidden; }
+.hm-row { display: grid; gap: 2px; align-items: center; width: 100%; padding: 2px 4px; border: 0; background: none; color: inherit; font: inherit; text-align: left; border-radius: var(--r-sm); }
+button.hm-row { cursor: pointer; }
+button.hm-row:hover { background: var(--hover); }
+button.hm-row:hover .hm-name > span { text-decoration: underline; text-decoration-color: var(--yellow-5); text-underline-offset: 3px; }
+.hm-head { font-size: 10.5px; color: var(--muted); padding-bottom: 4px; }
+.hm-day { white-space: nowrap; overflow: visible; font-variant-numeric: tabular-nums; }
+.hm-name { display: flex; align-items: baseline; gap: 6px; min-width: 0; padding-right: 8px; font-size: 13px; font-weight: 500; }
+.hm-name > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hm-name small { color: var(--muted); font-weight: 400; font-size: 11px; white-space: nowrap; }
+.hm-cell { display: block; height: 22px; border-radius: 3px; background: color-mix(in srgb, var(--yellow-5) calc(var(--v) * 100%), var(--surface-2)); }
+.hm-cell.zero { background: var(--surface-2); }
+[data-theme="dark"] .hm-cell.zero { background: var(--surface-3); }
+.hm-total { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; font-size: 13px; }
+.hm-head .hm-total { font-weight: 400; font-size: 10.5px; }
+.hm-legend { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 10px; padding: 0 4px; }
+.hm-legend .hm-cell { width: 14px; height: 14px; }
+@media (max-width: 700px) {
+  .heatmap { --hm-name: minmax(84px, 110px); padding: 10px 8px; }
+  .hm-name { flex-direction: column; gap: 0; font-size: 12px; }
+  .hm-cell { height: 18px; border-radius: 2px; }
+  .hm-row { gap: 1px; padding: 2px; }
+}

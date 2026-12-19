@@ -63,8 +63,8 @@ function barChart(values, labels, { w = 640, hgt = 120, highlightLast = false } 
 export function initTrends(deps) {
   const { openArticle, searchNews, renderIocs, getSettings, saveSetting, watch } = deps;
   const local = JSON.parse(localStorage.getItem("ctiwb-trends") || "{}");
-  const st = { mode: local.mode || "mentions", days: local.days || 7, rDays: local.rDays || 90, allCountries: local.allCountries ?? false, sector: "", group: "", entity: null };
-  const save = () => localStorage.setItem("ctiwb-trends", JSON.stringify({ mode: st.mode, days: st.days, rDays: st.rDays, allCountries: st.allCountries }));
+  const st = { mode: local.mode || "mentions", view: local.view || "lists", days: local.days || 7, rDays: local.rDays || 90, allCountries: local.allCountries ?? false, sector: "", group: "", entity: null };
+  const save = () => localStorage.setItem("ctiwb-trends", JSON.stringify({ mode: st.mode, view: st.view, days: st.days, rDays: st.rDays, allCountries: st.allCountries }));
 
   // ----- mode switch -----
   const modeSeg = $("#tr-mode");
@@ -102,9 +102,14 @@ export function initTrends(deps) {
     const d = await api(`/api/trends?days=${st.days}`);
     const period = h("div", { class: "seg" }, ...[[7, "7 days"], [14, "14 days"], [30, "30 days"]].map(([v, t]) =>
       h("button", { class: st.days === v ? "active" : "", onclick: () => { st.days = v; save(); loadMentions(); } }, t)));
+    const view = h("div", { class: "seg", title: "Lists per type, or one heatmap of the most named" }, ...[["lists", "Lists"], ["heatmap", "Heatmap"]].map(([v, t]) =>
+      h("button", { class: st.view === v ? "active" : "", onclick: () => { st.view = v; save(); loadMentions(); } }, t)));
     const row = (r, onclick) => h("li", { class: "trow", onclick },
-      h("div", { class: "tname" }, h("span", { title: r.name }, r.name), r.origin && r.origin !== "crime" ? flag(r.origin) : null,
-        r.kev ? h("span", { class: "tag solid-kev" }, "KEV") : null),
+      h("div", { class: "tname-wrap" },
+        h("div", { class: "tname" + (r.type === "cve" ? " cve" : "") }, h("span", { title: r.name }, r.name), r.origin && r.origin !== "crime" ? flag(r.origin) : null,
+          r.kev ? h("span", { class: "tag solid-kev" }, "KEV") : null),
+        r.label || r.epss ? h("div", { class: "tsub" }, epssTag(r.epss),
+          r.label ? h("span", { title: r.kev_name || (r.label_from === "news" ? "Product named most often alongside it in the stories" : "") }, r.label) : null) : null),
       sparkline(r.spark),
       h("div", { class: "tcount" }, r.count),
       deltaBadge(r));
@@ -118,13 +123,49 @@ export function initTrends(deps) {
           h("div", { class: "muted small", title: `${entityList.length || "~170"} known actors, malware, ransomware groups and vendors, with their aliases. A name counts at most ${d.per_source_cap} stories per source, so one chatty source can't dominate.` },
             `Stories naming each actor, malware family or vendor · at most ${d.per_source_cap} per source`,
             d.comparable ? "" : ` · trend badges from ${new Date(d.comparable_from).toLocaleDateString(undefined, { day: "numeric", month: "short" })}`)),
-        h("span", { class: "spacer" }), period),
+        h("span", { class: "spacer" }), view, period),
       d.movers.length ? h("div", { class: "movers" }, h("span", { class: "eyebrow" }, "Spiking"),
         ...d.movers.map((m) => h("button", { class: "mover", onclick: () => openEntity(m.id) }, m.name, h("b", {}, m.prev, icon("arrow-right"), m.count)))) : null,
-      h("div", { class: "tgrid masonry" + (d.comparable ? "" : " no-delta") },
+      st.view === "heatmap" ? heatmap(d) : h("div", { class: "tgrid masonry" + (d.comparable ? "" : " no-delta") },
         ...d.groups.map((g) => card(g.label, g.items, (r) => openEntity(r.id), "No mentions in this period.")),
         card("CVEs", d.cves, (r) => searchNews(r.id), "No CVEs mentioned.")),
     ].filter(Boolean));
+  }
+
+  // EPSS: the chance the CVE is exploited in the next 30 days (FIRST.org)
+  function epssTag(e) {
+    if (!e) return null;
+    const pct = e.score * 100;
+    const txt = pct < 1 ? "<1%" : pct >= 99.5 ? ">99%" : `${Math.round(pct)}%`;
+    return h("span", { class: "tag epss" + (e.score >= 0.1 ? " hot" : ""),
+      title: `EPSS ${pct.toFixed(1)}%: estimated chance of exploitation in the next 30 days (higher than ${Math.round(e.percentile * 100)}% of all CVEs)` }, `EPSS ${txt}`);
+  }
+
+  // One grid: the most-named actors, malware and vendors × days. Darker = more stories that day.
+  function heatmap(d) {
+    const TOP = 18;
+    const typeLabel = { actor: "Actor", malware: "Malware", ransomware: "Ransomware", product: "Vendor" };
+    const items = d.groups.flatMap((g) => g.items).sort((a, b) => b.count - a.count).slice(0, TOP);
+    if (!items.length) return h("div", { class: "card" }, h("p", { class: "muted small" }, "No mentions in this period."));
+    const days = d.spark_days, n = days.length;
+    const max = Math.max(1, ...items.flatMap((r) => r.spark));
+    const level = (v) => (v ? Math.max(0.12, Math.sqrt(v / max)) : 0);   // sqrt: quiet days stay visible next to big ones
+    const fmt = (iso, o) => new Date(iso + "T12:00:00").toLocaleDateString(undefined, o);
+    const narrow = matchMedia("(max-width: 700px)").matches;
+    const step = Math.ceil(n / (narrow ? 4 : 8));
+    const grid = `grid-template-columns: var(--hm-name) repeat(${n}, minmax(0, 1fr)) 40px`;
+    const head = h("div", { class: "hm-row hm-head", style: grid }, h("span"),
+      ...days.map((day, i) => h("span", { class: "hm-day" }, (n - 1 - i) % step === 0 ? fmt(day, narrow ? { day: "numeric" } : { day: "numeric", month: "short" }) : "")),
+      h("span", { class: "hm-total" }, "total"));
+    const rows = items.map((r) => h("button", { class: "hm-row", style: grid, onclick: () => openEntity(r.id), title: `${r.name}: open profile` },
+      h("span", { class: "hm-name" }, h("span", {}, r.name), h("small", {}, typeLabel[r.type] || "")),
+      ...r.spark.map((v, i) => h("span", { class: "hm-cell" + (v ? "" : " zero"), style: `--v:${level(v).toFixed(2)}`,
+        title: `${r.name} · ${fmt(days[i], { weekday: "short", day: "numeric", month: "short" })}: ${v} ${v === 1 ? "story" : "stories"}` })),
+      h("span", { class: "hm-total" }, r.count)));
+    const legend = h("div", { class: "hm-legend muted small" }, "Stories per day: fewer",
+      ...[0.15, 0.4, 0.65, 1].map((v) => h("span", { class: "hm-cell", style: `--v:${v}` })), "more",
+      h("span", { class: "spacer" }), `Top ${items.length} by stories in ${st.days} days · click a row for the profile`);
+    return h("section", { class: "card heatmap" }, head, ...rows, legend);
   }
 
   // ----- entity page -----

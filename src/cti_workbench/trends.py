@@ -60,6 +60,7 @@ def trends(db: Database, index: EntityIndex, kev: set[str], days: int = 7, top: 
     cur_src: Counter = Counter()
     prev_src: Counter = Counter()
     spark_src: Counter = Counter()  # (key, day, source)
+    cve_products: dict[str, Counter] = defaultdict(Counter)  # CVE -> vendors/products named alongside it
     for a in arts:
         ts = datetime.fromisoformat(a["published"])
         keys = set(index.of(a)) | {c.upper() for c in CVE_RE.findall(f"{a['title']}\n{a['summary']}")}
@@ -68,6 +69,10 @@ def trends(db: Database, index: EntityIndex, kev: set[str], days: int = 7, top: 
             spark_src[(k, day, a["source"])] += 1
             if ts >= start:
                 cur_src[(k, a["source"])] += 1
+                if k.startswith("CVE-"):
+                    for p in keys:
+                        if not p.startswith("CVE-") and BY_ID[p].type == "product":
+                            cve_products[k][p] += 1
             elif ts >= prev_start:
                 prev_src[(k, a["source"])] += 1
 
@@ -107,7 +112,22 @@ def trends(db: Database, index: EntityIndex, kev: set[str], days: int = 7, top: 
         e = BY_ID[eid]
         if len(groups[e.type]) < top:
             groups[e.type].append(row(eid, e.name, e.type, c, prev.get(eid, 0), {"origin": e.origin}))
-    cves = [row(c, c, "cve", n, cve_prev.get(c, 0), {"kev": c in kev}) for c, n in cve_cur.most_common(top)]
+    top_cves = [c for c, _ in cve_cur.most_common(top)]
+    kev_rows = {r["cve"]: r for r in db.query(
+        f"SELECT cve, vendor, product, name FROM kev WHERE cve IN ({','.join('?' * len(top_cves))})", top_cves)} if top_cves else {}
+
+    def cve_label(c: str) -> dict:
+        """What the CVE is about: KEV's vendor + product, else the product the stories name most."""
+        k = kev_rows.get(c)
+        if k and (k["vendor"] or k["product"]):
+            vendor, product = (k["vendor"] or "").strip(), (k["product"] or "").strip()
+            label = product if vendor and product.lower().startswith(vendor.lower()) else " ".join(x for x in (vendor, product) if x)
+            return {"label": label, "label_from": "kev", "kev_name": k["name"]}
+        if cve_products.get(c):
+            return {"label": BY_ID[cve_products[c].most_common(1)[0][0]].name, "label_from": "news"}
+        return {"label": "", "label_from": ""}
+
+    cves = [row(c, c, "cve", cve_cur[c], cve_prev.get(c, 0), {"kev": c in kev, **cve_label(c)}) for c in top_cves]
     movers = sorted(
         (r for g in groups.values() for r in g if r["spiking"]),
         key=lambda r: (r["count"] - (r["prev"] or 0), r["count"]), reverse=True,

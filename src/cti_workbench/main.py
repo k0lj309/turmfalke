@@ -759,8 +759,15 @@ def create_app(
         return {r["cve"] for r in db.query("SELECT cve FROM kev")}
 
     @app.get("/api/trends")
-    def get_trends(days: int = 7):
-        return trends.trends(db, index, _kev_set(), max(1, min(days, 30)))
+    async def get_trends(days: int = 7):
+        data = await asyncio.to_thread(trends.trends, db, index, _kev_set(), max(1, min(days, 30)))
+        try:  # EPSS for the CVE list (cached a day); never hold the page up for it
+            scores = await asyncio.wait_for(fetcher.epss_for(db, [r["id"] for r in data["cves"]]), 5)
+        except Exception:
+            scores = {}
+        for r in data["cves"]:
+            r["epss"] = scores.get(r["id"])
+        return data
 
     @app.get("/api/entities")
     def list_entities():

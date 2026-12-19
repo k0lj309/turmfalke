@@ -167,3 +167,22 @@ def test_story_text_skips_sidebars():
     # no <article>, and a wrapper whose class looks like noise: still returns the story
     odd = "<div class='comments-enabled'><p>" + "Plain story about Ivanti. " * 20 + "</p></div>"
     assert "Ivanti" in html_to_text(odd, True)
+
+
+def test_backfill_adds_last_week_on_request(tmp_path):
+    db, feed = _db(tmp_path)
+    _article(db, feed, "week", "Fortinet zero-day exploited", fetched=iso(days=3), published=iso(days=3))
+    _article(db, feed, "month", "Fortinet bug from last month", fetched=iso(days=20), published=iso(days=20))
+    _article(db, feed, "other", "Ivanti patch", fetched=iso(days=2), published=iso(days=2))
+    wid = watches.create(db, "Fortinet", "query", {"q": "Fortinet"})
+    idx = EntityIndex()
+    assert watches.run(db, idx.of) == 0                        # a new watch alerts only on what comes later
+    assert watches.backfill(db, wid, idx.of, days=7) == 1      # ...unless asked: real matches of the last week
+    assert watches.backfill(db, wid, idx.of, days=7) == 0      # no duplicates
+    assert [r["ref"] for r in db.query("SELECT ref FROM alerts WHERE watch_id = ?", (wid,))] == ["week"]
+    app = create_app(tmp_path / "bf.db", background=False)
+    with TestClient(app) as c:
+        w = c.post("/api/watches", json={"kind": "query", "spec": {"q": "nothing-matches-this"}}, headers=W).json()
+        r = c.post(f"/api/watches/{w['id']}/backfill", json={"days": 7}, headers=W).json()
+        assert r["added"] == 0 and r["watch"]["total"] == 0
+        assert c.post("/api/watches/999/backfill", json={}, headers=W).status_code == 404

@@ -43,7 +43,7 @@ Kestrel has four tabs.
 ![News view with an open article](docs/screenshots/news.png)
 
 **Trends** has two views:
-- **What's trending**: which actors, malware, ransomware groups, vendors and CVEs come up most in the last 7, 14 or 30 days, with a bar per day and, once there is enough history, "rising"/"new" badges. Click a name for its **profile**: aliases, origin, MITRE link, every story, names often mentioned alongside it and, on request, ATT&CK techniques and indicators from the full reports.
+- **What's trending**: which actors, malware, ransomware groups, vendors and CVEs come up most in the last 7, 14 or 30 days, with a bar per day and, once there is enough history, "rising"/"new" badges. CVEs carry the product they affect (from the KEV catalog, otherwise the product the stories name most) and their EPSS score. Switch to **Heatmap** for one grid of the most-named names × days: darker means more stories that day, so waves and one-day spikes stand out. Click a name for its **profile**: aliases, origin, MITRE link, every story, names often mentioned alongside it and, on request, ATT&CK techniques and indicators from the full reports.
 - **Ransomware victims**: victims from leak sites (data from ransomware.live), filtered by your countries (default: DE, AT, CH), sector and group.
 
 | What's trending | Ransomware victims |
@@ -100,6 +100,8 @@ With the **bell** in the top right turned on, you also get a **desktop notificat
 | **CISA KEV** | CISA adds a matching CVE, vendor or product to the KEV catalog | `Fortinet`, `Citrix NetScaler`, `CVE-2026-12345` |
 
 **Also search the full story** (search and actor watches): by default a watch sees what the feed delivers, usually the headline and a short teaser. With this switch on, Kestrel opens each new article once and reads the story itself (menus, sidebars, "related stories" and comments are left out), so a vendor or actor named only in the fifth paragraph still alerts. Such alerts say "found in the full text". The **Test** button can only use stories Kestrel has already read.
+
+**A new watch starts quiet**: it alerts on what arrives after you create it, so it doesn't flood you with old news. To see right away what it catches, leave **Start with matches from the last 7 days** on when you create it, or use **Show matches from the last 7 days** in an empty inbox. Both add real matches only.
 
 Create watches with **+ New watch** in the Watches tab, or with the **Watch** buttons: next to the News search (takes the search text), on every actor profile, and on the ransomware page (takes the filters). **Test on the last 30 days** shows what the watch would have found before you save it.
 
@@ -198,7 +200,7 @@ Kestrel sends **nothing** to vendors, analytics services or its developer. There
 | The feeds (list under Admin → Feeds) | on every fetch | a plain request for the feed address. User-Agent: `kestrel/0.1 (personal RSS reader)`. No cookies. If a site refuses with HTTP 403, Kestrel retries once with `curl`; some sites (e.g. cisa.gov) block Python's network library but not curl. That sidesteps the site's filter, so it can be turned off under Admin → General ("Retry blocked feeds with curl"), and it is never used for article pages. |
 | CISA (`cisa.gov`) | at most every 12 hours | a request for the public KEV catalog |
 | ransomware.live (`api.ransomware.live`) | on every fetch, plus the monthly list every 12 hours | requests for public victim lists |
-| FIRST EPSS (`api.first.org`) | when you open an article that names CVEs; cached for 24 hours | **only the CVE IDs**, e.g. `CVE-2026-1234` |
+| FIRST EPSS (`api.first.org`) | when you open an article that names CVEs, or the Trends tab lists CVEs; cached for 24 hours | **only the CVE IDs**, e.g. `CVE-2026-1234` |
 | An article's web page | when you ask for the full text (`E`, "Read reports"), or for new articles while a watch has "Also search the full story" on (at most 60 per fetch, each page once) | a request for the article URL, like a normal page visit. Public internet addresses only, never your home network. |
 | Lookup services (VirusTotal, Shodan, urlscan …) | **only when you click a link** | the indicator is part of the link your browser opens |
 | Tailscale | only with phone access or the homelab | connects your devices to each other. Content is end-to-end encrypted (WireGuard); Tailscale can't see it. |

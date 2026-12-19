@@ -14,6 +14,17 @@ def iso(days_ago: float) -> str:
     return (datetime.now(timezone.utc) - timedelta(days=days_ago)).replace(microsecond=0).isoformat()
 
 
+@pytest.fixture(autouse=True)
+def no_epss(monkeypatch):
+    """The trends API adds EPSS scores from FIRST.org: no network in tests."""
+    from cti_workbench import fetcher
+
+    async def fake(db, cves):
+        return {c: {"score": 0.42, "percentile": 0.97} for c in cves if c == "CVE-2025-1111"}
+
+    monkeypatch.setattr(fetcher, "epss_for", fake)
+
+
 @pytest.fixture
 def app(tmp_path):
     app = create_app(tmp_path / "p.db", background=False)
@@ -156,3 +167,15 @@ def test_big4_actor_aliases():
     assert f("New victim: CURIUM PHARMA") == set()
     assert f("CISA: ZINC targets researchers") == {"lazarus-group"}
     assert f("BRONZE BUTLER (Tick) campaign") == {"tick"}
+
+
+def test_trending_cves_name_the_product(app, client):
+    with app.state.db.tx() as c:
+        c.execute("INSERT INTO kev(cve, vendor, product, name) VALUES('CVE-2025-1111','Ivanti','Ivanti Connect Secure','Ivanti Connect Secure Code Injection')")
+        c.execute("INSERT INTO articles(id, feed_id, title, link, summary, published, fetched) VALUES('e0',3,'Fortinet FortiWeb bug CVE-2025-2222 exploited','https://n.example/e0','',?,?)", (iso(1), iso(20)))
+    cves = {r["id"]: r for r in client.get("/api/trends?days=7").json()["cves"]}
+    kev = cves["CVE-2025-1111"]
+    assert kev["label"] == "Ivanti Connect Secure" and kev["label_from"] == "kev"   # vendor not repeated
+    assert kev["epss"] == {"score": 0.42, "percentile": 0.97}
+    news = cves["CVE-2025-2222"]
+    assert news["label_from"] == "news" and "Fortinet" in news["label"] and news["epss"] is None

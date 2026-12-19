@@ -385,6 +385,26 @@ def run(db: Database, entity_index: Callable[[dict], frozenset[str]]) -> int:
     return new
 
 
+BACKFILL_DAYS = 7
+
+
+def backfill(db: Database, wid: int, entity_index: Callable[[dict], frozenset[str]], days: int = BACKFILL_DAYS) -> int:
+    """On request only: put the watch's matches from the last `days` into the inbox, so a new
+    watch shows what it catches right away. Real items only; ones already there are skipped."""
+    w = db.one("SELECT * FROM watches WHERE id = ?", (wid,))
+    if not w:
+        return 0
+    m = Matcher(w["kind"], json.loads(w["spec"]), entity_index)
+    hits = find(db, m, days=max(1, min(days, PREVIEW_DAYS)))
+    now = _iso(_now())
+    with db.tx() as c:
+        before = c.total_changes
+        c.executemany(
+            "INSERT OR IGNORE INTO alerts(watch_id, ref, title, link, source, detail, happened, created) VALUES(?,?,?,?,?,?,?,?)",
+            [(wid, h["ref"], h["title"], h["link"], h["source"], h["detail"], h["happened"], now) for h in hits])
+        return c.total_changes - before
+
+
 def fulltext_candidates(db: Database) -> list[dict]:
     """New articles whose page should be read before the watches run: only when a watch asks for
     full text, only stories it could still alert on, each page once."""
@@ -494,6 +514,15 @@ def router(db: Database, entity_index: Callable[[dict], frozenset[str]]) -> APIR
             c.execute("DELETE FROM alerts WHERE watch_id = ?", (wid,))
             c.execute("DELETE FROM watches WHERE id = ?", (wid,))
         return {"ok": True}
+
+    @r.post("/api/watches/{wid}/backfill")
+    def backfill_watch(wid: int, body: dict = Body(default={})):
+        _get(wid)
+        try:
+            added = backfill(db, wid, entity_index, int((body or {}).get("days") or BACKFILL_DAYS))
+        except ValueError as exc:
+            raise _bad(exc) from None
+        return {"added": added, "watch": _row(_get(wid))}
 
     @r.post("/api/watches/preview")
     def preview(body: dict = Body(...)):
