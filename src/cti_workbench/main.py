@@ -84,7 +84,7 @@ def create_app(
         async with refresh_lock:
             state["refreshing"] = True
             try:
-                result = await fetcher.refresh_all(db, feed_id, keep_days=cfg()["retention_days"])
+                result = await fetcher.refresh_all(db, feed_id, keep_days=cfg()["retention_days"], curl=cfg()["curl_fallback"])
                 if feed_id is None:
                     try:
                         async with fetcher.client() as client:

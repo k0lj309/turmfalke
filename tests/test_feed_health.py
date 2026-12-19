@@ -91,3 +91,40 @@ def test_feed_with_only_old_stories_is_not_empty():
     counts: dict = {}
     assert fetcher.parse_feed(old, 1, 60, counts) == [] and counts["entries"] == 1
     assert state(feed(last_items=1)) == "ok"
+
+
+def test_curl_retry_only_for_feeds_and_only_when_allowed(tmp_path, monkeypatch):
+    import pytest
+
+    calls = []
+
+    async def fake_curl(url, follow=True):
+        calls.append(url)
+        return RSS
+
+    monkeypatch.setattr(fetcher, "_curl_get", fake_curl)
+    monkeypatch.setattr(fetcher.shutil, "which", lambda name: "/usr/bin/curl")
+    blocked = httpx.MockTransport(lambda req: httpx.Response(403))
+    db = Database(tmp_path / "c.db")
+    f = db.one("SELECT * FROM feeds LIMIT 1")
+
+    async def feed(curl):
+        async with httpx.AsyncClient(transport=blocked) as client:
+            return await fetcher.fetch_feed(db, client, f, curl=curl)
+
+    off = asyncio.run(feed(False))
+    assert off["status"] == "error" and "blocks automated requests" in off["error"] and calls == []
+    on = asyncio.run(feed(True))
+    assert on["status"] == "ok" and len(calls) == 1            # retried with curl
+
+    # article pages: never retried with curl, whatever the setting
+    real_client = httpx.AsyncClient
+    monkeypatch.setattr(fetcher.httpx, "AsyncClient", lambda **kw: real_client(transport=blocked, **{k: v for k, v in kw.items() if k != "event_hooks"}))
+
+    async def no_dns(url):
+        return None
+
+    monkeypatch.setattr(fetcher, "_require_public", no_dns)
+    with pytest.raises(ValueError, match="blocks automated requests"):
+        asyncio.run(fetcher.fetch_article_text("https://news.example/story"))
+    assert len(calls) == 1

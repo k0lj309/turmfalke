@@ -195,7 +195,7 @@ Kestrel sends **nothing** to vendors, analytics services or its developer. There
 
 | Destination | When | What is sent |
 |---|---|---|
-| The feeds (list under Admin → Feeds) | on every fetch | a plain request for the feed address. User-Agent: `kestrel/0.1 (personal RSS reader)`. No cookies. |
+| The feeds (list under Admin → Feeds) | on every fetch | a plain request for the feed address. User-Agent: `kestrel/0.1 (personal RSS reader)`. No cookies. If a site refuses with HTTP 403, Kestrel retries once with `curl`; some sites (e.g. cisa.gov) block Python's network library but not curl. That sidesteps the site's filter, so it can be turned off under Admin → General ("Retry blocked feeds with curl"), and it is never used for article pages. |
 | CISA (`cisa.gov`) | at most every 12 hours | a request for the public KEV catalog |
 | ransomware.live (`api.ransomware.live`) | on every fetch, plus the monthly list every 12 hours | requests for public victim lists |
 | FIRST EPSS (`api.first.org`) | when you open an article that names CVEs; cached for 24 hours | **only the CVE IDs**, e.g. `CVE-2026-1234` |
@@ -228,6 +228,7 @@ The `data/` folder is excluded from git (`.gitignore`), so your data never ends 
 - **Sign-in with a token**: every device except the Mac itself signs in once with a token (192 random bits) and gets an `HttpOnly` / `SameSite=Strict` cookie. Wrong attempts are delayed by one second. In the homelab every device has to sign in. "Sign out all devices" creates a new token.
 - **Protection from other websites**: other sites open in your browser can't change anything, because writes need a custom header (`X-CTIWB`), and unknown host names are rejected (protection against DNS rebinding).
 - **Feed content is never inserted as HTML**, only shown as text. On top of that: a strict Content Security Policy, `X-Frame-Options: DENY` and `nosniff`.
+- **Blocked stays blocked for articles**: when a site refuses automated visits to its article pages, Kestrel accepts that and doesn't try another way.
 - **No access to your own network**: full-text fetches only go to public addresses. A link in a feed can't reach your router, your NAS or Kestrel itself, not even through redirects.
 
 ## Limits

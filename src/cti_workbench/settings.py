@@ -14,6 +14,7 @@ DEFAULTS: dict[str, Any] = {
     # fetching & storage
     "refresh_minutes": 20,
     "retention_days": 60,
+    "curl_fallback": True,        # feeds / KEV only: retry a 403 with curl (never for article pages)
     # reading
     "start_view": "all",          # all | high | matched | kev | starred
     "start_days": "3",            # 1 | 3 | 7 | 30
@@ -75,6 +76,7 @@ def _custom_lookups(v: Any) -> list[dict]:
 VALIDATORS = {
     "refresh_minutes": lambda v: _clamp(v, 5, 720),
     "retention_days": lambda v: _clamp(v, 7, 730),
+    "curl_fallback": bool,
     "start_view": lambda v: _choice(v, ["all", "high", "matched", "kev", "starred"]),
     "start_days": lambda v: _choice(str(v), ["1", "3", "7", "30"]),
     "start_sort": lambda v: _choice(v, ["priority", "newest"]),

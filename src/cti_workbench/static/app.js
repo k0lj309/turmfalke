@@ -839,6 +839,8 @@ function renderGeneral() {
   $("#f-fetch").replaceChildren(
     fNum("refresh_minutes", "Fetch feeds every", "How often new articles are pulled while the app is running.", { min: 5, max: 720, suffix: "min" }),
     fNum("retention_days", "Keep articles for", "Older articles are deleted. Starred ones and ones with notes are always kept.", { min: 7, max: 730, suffix: "days" }),
+    fToggle("curl_fallback", "Retry blocked feeds with curl",
+      "Some sites (e.g. cisa.gov) refuse automated requests with “403” but accept curl. On: feeds and the CISA KEV catalog are retried once with curl, which sidesteps the site's filter. Off: such feeds show as failing. Article pages are never retried this way."),
   );
   $("#f-start").replaceChildren(
     fSelect("start_view", "Start view", "What the News tab shows when you open the app.",

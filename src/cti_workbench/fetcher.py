@@ -158,11 +158,14 @@ async def _check_request(request: httpx.Request) -> None:  # runs for every redi
     await _require_public(str(request.url))
 
 
-async def _get(client: httpx.AsyncClient, url: str, headers: dict | None = None, *, curl_follow: bool = True) -> httpx.Response:
+async def _get(client: httpx.AsyncClient, url: str, headers: dict | None = None, *, curl: bool = True) -> httpx.Response:
+    """curl: on 403, retry once with curl. Some CDNs (e.g. cisa.gov) block Python's TLS fingerprint
+    but accept curl. That sidesteps a site's bot filter, so it is used for feeds and the KEV
+    catalog only (Admin setting) and never for article pages."""
     resp = await client.get(url, headers=headers or {}, follow_redirects=True)
-    if resp.status_code == 403 and shutil.which("curl"):
+    if resp.status_code == 403 and curl and shutil.which("curl"):
         # Some CDNs (e.g. cisa.gov) block Python's TLS fingerprint but accept curl.
-        body = await _curl_get(url, follow=curl_follow)
+        body = await _curl_get(url)
         resp = httpx.Response(200, content=body, headers={"content-type": "text/html; charset=utf-8"}, request=resp.request)
     if len(resp.content) > MAX_BYTES:
         raise ValueError(f"response too large ({len(resp.content)} bytes)")
@@ -181,7 +184,7 @@ async def _curl_get(url: str, follow: bool = True) -> bytes:
     return out
 
 
-async def fetch_feed(db: Database, client: httpx.AsyncClient, feed, keep_days: int = 60) -> dict:
+async def fetch_feed(db: Database, client: httpx.AsyncClient, feed, keep_days: int = 60, curl: bool = True) -> dict:
     headers = {}
     if feed["etag"]:
         headers["If-None-Match"] = feed["etag"]
@@ -192,9 +195,11 @@ async def fetch_feed(db: Database, client: httpx.AsyncClient, feed, keep_days: i
     status, error = "ok", None
     etag, lastmod = feed["etag"], feed["last_modified"]
     try:
-        resp = await _get(client, feed["url"], headers)
+        resp = await _get(client, feed["url"], headers, curl=curl)
         if resp.status_code == 304:
             status = "not modified"
+        elif resp.status_code == 403:
+            status, error = "error", "HTTP 403: the site blocks automated requests" + ("" if curl else " (curl retry is off in Admin → General)")
         elif resp.status_code >= 400:
             status, error = "error", f"HTTP {resp.status_code}"
         else:
@@ -235,7 +240,7 @@ async def fetch_feed(db: Database, client: httpx.AsyncClient, feed, keep_days: i
     return {"feed": feed["name"], "status": status, "new": new, "error": error}
 
 
-async def refresh_all(db: Database, only_feed: int | None = None, keep_days: int = 60) -> dict:
+async def refresh_all(db: Database, only_feed: int | None = None, keep_days: int = 60, curl: bool = True) -> dict:
     feeds = db.query(
         "SELECT * FROM feeds WHERE enabled = 1" + (" AND id = ?" if only_feed else ""),
         (only_feed,) if only_feed else (),
@@ -245,10 +250,10 @@ async def refresh_all(db: Database, only_feed: int | None = None, keep_days: int
 
         async def one(f):
             async with sem:
-                return await fetch_feed(db, client, f, keep_days)
+                return await fetch_feed(db, client, f, keep_days, curl)
 
         results = await asyncio.gather(*(one(f) for f in feeds))
-        await refresh_kev(db, client)
+        await refresh_kev(db, client, curl=curl)
     prune(db, keep_days)
     db.set_meta("last_refresh", now_iso())
     total_new = sum(r["new"] for r in results)
@@ -262,12 +267,12 @@ def prune(db: Database, keep_days: int = 60) -> None:
         c.execute("DELETE FROM articles WHERE published < ? AND starred = 0 AND note = ''", (cutoff,))
 
 
-async def refresh_kev(db: Database, client: httpx.AsyncClient, max_age_hours: int = 12) -> None:
+async def refresh_kev(db: Database, client: httpx.AsyncClient, max_age_hours: int = 12, curl: bool = True) -> None:
     last = db.get_meta("kev_fetched")
     if last and datetime.fromisoformat(last) > datetime.now(timezone.utc) - timedelta(hours=max_age_hours):
         return
     try:
-        resp = await _get(client, KEV_URL)
+        resp = await _get(client, KEV_URL, curl=curl)
         resp.raise_for_status()
         data = resp.json()
     except Exception as exc:
@@ -335,8 +340,10 @@ async def fetch_article_text(url: str) -> str:
     await _require_public(url)
     hooks = {"request": [_check_request]}
     async with httpx.AsyncClient(timeout=20, headers={"User-Agent": UA}, event_hooks=hooks) as client:
-        # curl fallback without redirects: they could not be checked
-        resp = await _get(client, url, curl_follow=False)
+        # never the curl retry here: a site that blocks automated visits to its articles stays blocked
+        resp = await _get(client, url, curl=False)
+        if resp.status_code == 403:
+            raise ValueError("the site blocks automated requests (HTTP 403)")
         resp.raise_for_status()
         ctype = resp.headers.get("content-type", "")
         if "html" not in ctype and "xml" not in ctype and "text" not in ctype:
