@@ -52,3 +52,11 @@ def test_desktop_mode_unchanged(tmp_path):
     with TestClient(app) as c:  # the test client counts as "this Mac"
         assert c.get("/api/status").status_code == 200
         assert c.get("/api/settings").json()["server"] is False
+
+
+def test_security_headers(app):
+    with TestClient(app) as c:
+        for path in ("/login", "/healthz", "/static/app.js"):
+            h = c.get(path).headers
+            assert h["referrer-policy"] == "no-referrer" and h["x-frame-options"] == "DENY"
+            assert "frame-ancestors 'none'" in h["content-security-policy"] and h["x-content-type-options"] == "nosniff"

@@ -245,7 +245,12 @@ class EntityMatcher:
                 else:
                     self.exact[_norm(t)] = e.id
         parts.sort(key=len, reverse=True)  # longest alternatives first
-        self.pattern = re.compile("|".join(f"(?:{p})" for p in parts), re.IGNORECASE)
+        # one shared word-start check instead of one per alias (same matches, much faster)
+        ws = r"(?<![\w])"
+        plain = [p[len(ws):] for p in parts if p.startswith(ws)]
+        other = [p for p in parts if not p.startswith(ws)]
+        alts = ([f"{ws}(?:{'|'.join(plain)})"] if plain else []) + [f"(?:{p})" for p in other]
+        self.pattern = re.compile("|".join(alts), re.IGNORECASE)
 
     def find(self, text: str, source: str = "") -> set[str]:
         found: set[str] = set()

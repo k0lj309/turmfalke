@@ -71,3 +71,20 @@ def test_existing_duplicates_are_cleaned_keeping_the_starred_copy(tmp_path):
     db = Database(path)  # reopening runs the clean-up
     rows = db.query("SELECT id FROM articles WHERE link = 'https://d.example/x'")
     assert [r["id"] for r in rows] == ["b"]
+
+
+def test_article_fetch_refuses_local_network():
+    import pytest
+    for url in ("http://127.0.0.1:8765/api/status", "http://localhost/", "http://192.168.1.1/admin",
+                "http://10.0.0.5/", "http://169.254.169.254/latest/meta-data/", "http://[::1]/", "file:///etc/passwd"):
+        with pytest.raises(ValueError):
+            asyncio.run(fetcher.fetch_article_text(url))
+
+
+def test_feed_edit_rejects_non_http_url(tmp_path):
+    from fastapi.testclient import TestClient
+    from cti_workbench.main import create_app
+    with TestClient(create_app(tmp_path / "f.db", background=False)) as c:
+        r = c.patch("/api/feeds/1", json={"url": "file:///etc/passwd"}, headers={"X-CTIWB": "1"})
+        assert r.status_code == 400
+        assert c.patch("/api/keywords/1", json={"position": "x"}, headers={"X-CTIWB": "1"}).status_code == 400

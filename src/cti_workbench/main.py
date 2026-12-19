@@ -17,11 +17,11 @@ from typing import Any
 from urllib.parse import urlparse
 
 from fastapi import Body, FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import backup, fetcher, ioc, ransomware, remote, trends
-from .entities import BY_ID as ENTITY_BY_ID, ENTITIES, TYPE_LABELS as ENTITY_TYPES
+from .entities import BY_ID as ENTITY_BY_ID, ENTITIES
 from .settings import DEFAULTS as SETTING_DEFAULTS, LOOKUP_TYPES, get_settings, update_settings
 from .db import Database
 from .matching import KeywordList, find_matches, group_duplicates, score
@@ -46,6 +46,18 @@ def _keyword_lists(db: Database, enabled_only: bool = True) -> list[KeywordList]
 
 def _bool(v: Any) -> bool:
     return str(v).lower() in ("1", "true", "yes", "on")
+
+
+# Sent with every response. no-referrer: opening an article link never tells the site
+# your workbench address (e.g. the Tailscale name); frame-ancestors/X-Frame-Options:
+# no other site can show the app inside a frame.
+SECURITY_HEADERS = {
+    "Content-Security-Policy": "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; "
+    "frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "no-referrer",
+}
 
 
 def create_app(
@@ -173,7 +185,9 @@ def create_app(
         #    your browser cannot change data in this app.
         if request.method not in ("GET", "HEAD", "OPTIONS") and request.headers.get("x-ctiwb") != "1":
             return JSONResponse({"detail": "missing X-CTIWB header"}, status_code=403)
-        return await call_next(request)
+        resp = await call_next(request)
+        resp.headers.update(SECURITY_HEADERS)
+        return resp
 
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
@@ -491,10 +505,12 @@ def create_app(
     @app.patch("/api/feeds/{fid}")
     def update_feed(fid: int, body: dict = Body(...)):
         sets, params = [], []
+        if "url" in body and urlparse(str(body["url"]).strip()).scheme not in ("http", "https"):
+            raise HTTPException(400, "Feed URL must start with http:// or https://")
         for key in ("name", "category", "url"):
             if key in body:
                 sets.append(f"{key} = ?")
-                params.append(str(body[key]).strip())
+                params.append(str(body[key]).strip()[:2000])
         if "enabled" in body:
             sets.append("enabled = ?")
             params.append(int(bool(body["enabled"])))
@@ -571,7 +587,10 @@ def create_app(
             params.append(int(bool(body["enabled"])))
         if "position" in body:
             sets.append("position = ?")
-            params.append(int(body["position"]))
+            try:
+                params.append(int(body["position"]))
+            except (TypeError, ValueError):
+                raise HTTPException(400, "position must be a number") from None
         if not sets:
             raise HTTPException(400, "nothing to update")
         with db.tx() as c:

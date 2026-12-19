@@ -284,7 +284,7 @@ select.input { cursor: pointer; }
 .kpi .k-dot { width: 7px; height: 7px; border-radius: 50%; }
 
 .toolbar { display: flex; gap: 10px; align-items: center; padding: 12px 14px 8px; }
-.toolbar.sub { padding: 2px 14px 10px; gap: 14px; border-bottom: 1px solid var(--line); font-size: 12.5px; }
+.toolbar.sub { padding: 2px 14px 10px; gap: 8px 18px; border-bottom: 1px solid var(--line); font-size: 12.5px; }
 .toolbar.sub { flex-wrap: wrap; row-gap: 8px; }
 #list-count { white-space: nowrap; }
 .search { background: var(--surface); border: 1px solid var(--line-2); flex: 1; min-width: 140px; }
@@ -520,11 +520,18 @@ input[type=range] { accent-color: var(--yellow-5); width: 180px; }
 .tgrid.two { grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); }
 .tcard { padding: 14px 16px; }
 .tlist { list-style: none; margin: 0; padding: 0; }
-.trow { display: grid; grid-template-columns: minmax(0, 1fr) auto 36px 54px; gap: 10px; align-items: center; padding: 6px 6px; border-radius: var(--r-sm); cursor: pointer; }
+/* the name gets its full width first; the sparkline / bar shrinks before the name is cut */
+.trow { display: grid; grid-template-columns: minmax(0, max-content) minmax(28px, 1fr) 28px 42px; gap: 8px; align-items: center; padding: 6px 6px; border-radius: var(--r-sm); cursor: pointer; }
 .trow:hover { background: var(--hover); }
 .tname { display: flex; align-items: center; gap: 6px; min-width: 0; font-weight: 500; }
 .tname > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tname .btn { padding: 0 8px; font-size: 11.5px; }
+.tname > :not(:first-child) { flex: none; }
+.trow > .spark, .trow > .hb-track { justify-self: end; width: 100%; }
+.trow > .spark { max-width: 64px; }
+.trow > .hb-track.wide { max-width: 110px; }
+.icon-btn.tiny { width: 24px; height: 24px; }
+.icon-btn.tiny .ic { width: 14px; height: 14px; }
 .origin { font-size: 13px; }
 .tcount { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
 .spark .spark-line { fill: none; stroke: var(--yellow-5); stroke-width: 1.6; stroke-linejoin: round; }
@@ -539,8 +546,10 @@ input[type=range] { accent-color: var(--yellow-5); width: 180px; }
 .legend > span { display: inline-flex; align-items: center; gap: 5px; }
 .k-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; }
 .bars { width: 100%; height: auto; display: block; }
-.bars .bar { fill: var(--line-2); }
+.bars .bar { fill: color-mix(in srgb, var(--yellow-5) 55%, transparent); }
 .bars .bar.last { fill: var(--yellow-5); }
+.bars .baseline { fill: var(--line-2); }
+.bars-axis { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); margin-top: -10px; }
 .bars .bar:hover, .bars rect:hover { opacity: .8; }
 .bars .axis { fill: var(--muted); font-size: 11px; font-family: var(--font); }
 .bars.stacked { min-height: 150px; }
@@ -650,9 +659,10 @@ code.token { font-size: 12.5px; padding: 4px 8px; word-break: break-all; }
   .toolbar { flex-wrap: wrap; gap: 8px; }
   .toolbar .search { flex: 1 1 100%; order: -1; }
   .toolbar .search:has(+ *) { flex-basis: calc(100% - 52px); }
-  .toolbar.sub { flex-wrap: wrap; gap: 8px 14px; }
+  .toolbar.sub { flex-wrap: wrap; gap: 8px 18px; }
   #list-count { flex-basis: 100%; order: 9; }
   .actionbar { flex-wrap: wrap; }
+  .actionbar .lbl { display: none; }  /* Star / Read / Copy as icons so the bar fits the detail pane */
   /* Trends: profile slides over instead of squeezing the page */
   .trends.with-panel { grid-template-columns: minmax(0, 1fr); }
   .entity-panel {
@@ -687,7 +697,7 @@ code.token { font-size: 12.5px; padding: 4px 8px; word-break: break-all; }
   .art .star .ic { width: 20px; height: 20px; }
   .ioc a.lk { line-height: 26px; }
   .trow { padding-top: 8px; padding-bottom: 8px; }
-  .switch { transform: scale(1.1); }
+  .switch { min-height: 36px; font-size: 14px; }  /* taller tap target; scaling would overlap the next switch */
   input, select, textarea { font-size: 16px; } /* stops iOS zooming into fields */
 }
 
@@ -729,7 +739,7 @@ code.token { font-size: 12.5px; padding: 4px 8px; word-break: break-all; }
   .toolbar .search .kbd { display: none; }
   .toolbar .search input { font-size: 16px; } /* no iOS zoom */
   .toolbar .seg { order: 2; }
-  .toolbar.sub { flex-wrap: wrap; gap: 8px 14px; padding: 4px 12px 10px; }
+  .toolbar.sub { flex-wrap: wrap; gap: 4px 18px; padding: 4px 12px 10px; }
   #list-count { display: none; }
   .art { padding: 13px 12px 13px 0; }
   .art .title { font-size: 15.5px; }
@@ -742,7 +752,9 @@ code.token { font-size: 12.5px; padding: 4px 8px; word-break: break-all; }
     transform: translateX(100%); transition: transform .22s var(--ease); box-shadow: none;
   }
   .detail:not(:has(.empty)) { transform: none; }
-  .actionbar { padding: 8px 12px; gap: 2px; }
+  .actionbar { padding: 8px 12px; gap: 2px; flex-wrap: nowrap; }
+  .actionbar .lbl { display: none; }  /* (also hidden on tablets, see above) */
+  .actionbar .btn.ghost:has(.lbl) { padding: 0 11px; }
   .actionbar .icon-btn[title^="Close"], .actionbar .icon-btn[title^="Previous"], .actionbar .icon-btn[title^="Next"] { display: none; }
   .detail-body { padding: 16px 16px 30px; }
   .detail h1 { font-size: 21px; }
@@ -753,9 +765,9 @@ code.token { font-size: 12.5px; padding: 4px 8px; word-break: break-all; }
   .trends, .trends.with-panel { display: block; position: relative; }
   .trends-main { height: 100%; padding: 12px 12px 30px; }
   .trends-head .search.compact { flex: 1 1 100%; }
-  .entity-panel { position: fixed; inset: 0; z-index: 25; padding-top: env(safe-area-inset-top); padding-bottom: calc(58px + env(safe-area-inset-bottom)); border: 0; }
+  .entity-panel { position: fixed; inset: 0; z-index: 25; width: auto; max-width: none; box-shadow: none; padding-top: env(safe-area-inset-top); padding-bottom: calc(58px + env(safe-area-inset-bottom)); border: 0; }
   .tgrid, .tgrid.two { grid-template-columns: 1fr; }
-  .trow { grid-template-columns: minmax(0, 1fr) auto 30px 48px; padding: 8px 4px; }
+  .trow { padding: 8px 4px; }
   .trend-bar { flex-wrap: wrap; }
   .kpis.static { display: grid; grid-template-columns: 1fr 1fr; padding: 0; }
   .kpis.static .kpi { flex: none; }

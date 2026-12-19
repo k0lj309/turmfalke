@@ -6,8 +6,10 @@ import asyncio
 import hashlib
 import json
 import logging
+import ipaddress
 import re
 import shutil
+import socket
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlparse
 
@@ -127,20 +129,46 @@ def parse_feed(content: bytes, feed_id: int, max_age_days: int = 60) -> list[tup
     return rows
 
 
-async def _get(client: httpx.AsyncClient, url: str, headers: dict | None = None) -> httpx.Response:
+def _host_is_public(host: str) -> bool:
+    """True only if every address the name resolves to is a public internet address."""
+    try:
+        infos = socket.getaddrinfo(host, None)
+    except (socket.gaierror, UnicodeError):
+        return False
+    try:
+        return bool(infos) and all(ipaddress.ip_address(i[4][0].split("%")[0]).is_global for i in infos)
+    except ValueError:
+        return False
+
+
+async def _require_public(url: str) -> None:
+    """Links inside feed content may point anywhere: never let them reach the local network
+    (router, NAS, homelab services, intranet) or this machine."""
+    parts = urlparse(url)
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        raise ValueError("only http(s) links can be fetched")
+    if not await asyncio.to_thread(_host_is_public, parts.hostname):
+        raise ValueError(f"refusing to fetch {parts.hostname}: not a public internet address")
+
+
+async def _check_request(request: httpx.Request) -> None:  # runs for every redirect hop too
+    await _require_public(str(request.url))
+
+
+async def _get(client: httpx.AsyncClient, url: str, headers: dict | None = None, *, curl_follow: bool = True) -> httpx.Response:
     resp = await client.get(url, headers=headers or {}, follow_redirects=True)
     if resp.status_code == 403 and shutil.which("curl"):
         # Some CDNs (e.g. cisa.gov) block Python's TLS fingerprint but accept curl.
-        body = await _curl_get(url)
+        body = await _curl_get(url, follow=curl_follow)
         resp = httpx.Response(200, content=body, headers={"content-type": "text/html; charset=utf-8"}, request=resp.request)
     if len(resp.content) > MAX_BYTES:
         raise ValueError(f"response too large ({len(resp.content)} bytes)")
     return resp
 
 
-async def _curl_get(url: str) -> bytes:
+async def _curl_get(url: str, follow: bool = True) -> bytes:
     proc = await asyncio.create_subprocess_exec(
-        "curl", "-sSL", "--fail", "--compressed", "--max-time", "25",
+        "curl", "-sS" + ("L" if follow else ""), "--fail", "--compressed", "--max-time", "25",
         "--max-filesize", str(MAX_BYTES), "--proto", "=http,https", "-A", UA, "--", url,
         stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
     )
@@ -285,10 +313,11 @@ async def epss_for(db: Database, cves: list[str]) -> dict[str, dict]:
 
 
 async def fetch_article_text(url: str) -> str:
-    if urlparse(url).scheme not in ("http", "https"):
-        raise ValueError("only http(s) links can be fetched")
-    async with httpx.AsyncClient(timeout=20, headers={"User-Agent": UA}) as client:
-        resp = await _get(client, url)
+    await _require_public(url)
+    hooks = {"request": [_check_request]}
+    async with httpx.AsyncClient(timeout=20, headers={"User-Agent": UA}, event_hooks=hooks) as client:
+        # curl fallback without redirects: they could not be checked
+        resp = await _get(client, url, curl_follow=False)
         resp.raise_for_status()
         ctype = resp.headers.get("content-type", "")
         if "html" not in ctype and "xml" not in ctype and "text" not in ctype:

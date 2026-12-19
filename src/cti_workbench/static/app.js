@@ -331,9 +331,13 @@ function renderActionbar(it) {
   bar.replaceChildren(
     h("button", { class: "btn small ghost only-mobile", onclick: closeDetail }, icon("arrow-left"), "Back"),
     ext(it.link, ["Open article", icon("external")], "btn small primary"),
-    h("button", { class: "btn small ghost", onclick: () => toggleStar(idx), title: "S" }, icon("star", it.starred ? "filled" : ""), it.starred ? "Starred" : "Star"),
-    h("button", { class: "btn small ghost", onclick: () => setRead(idx, !it.read).then(() => renderActionbar(it)), title: "M" }, it.read ? "Mark unread" : "Mark read"),
-    h("button", { class: "btn small ghost", onclick: () => copy(`${it.title}\n${it.link}`, "Title + link copied") }, "Copy link"),
+    // labels hide on phones (icons only) so the whole bar fits one row
+    h("button", { class: "btn small ghost", onclick: () => toggleStar(idx), title: "Star (S)", "aria-label": it.starred ? "Unstar" : "Star" },
+      icon("star", it.starred ? "filled" : ""), h("span", { class: "lbl" }, it.starred ? "Starred" : "Star")),
+    h("button", { class: "btn small ghost", onclick: () => setRead(idx, !it.read).then(() => renderActionbar(it)), title: "Toggle read (M)", "aria-label": it.read ? "Mark unread" : "Mark read" },
+      icon(it.read ? "circle-dashed" : "check"), h("span", { class: "lbl" }, it.read ? "Mark unread" : "Mark read")),
+    h("button", { class: "btn small ghost", onclick: () => copy(`${it.title}\n${it.link}`, "Title + link copied"), title: "Copy title + link", "aria-label": "Copy link" },
+      icon("copy"), h("span", { class: "lbl" }, "Copy link")),
     h("span", { class: "spacer" }),
     h("button", { class: "icon-btn", title: "Previous (K)", "aria-label": "Previous story", onclick: () => select(state.sel - 1, { scroll: true }) }, icon("chevron-up")),
     h("button", { class: "icon-btn", title: "Next (J)", "aria-label": "Next story", onclick: () => select(state.sel + 1, { scroll: true }) }, icon("chevron-down")),

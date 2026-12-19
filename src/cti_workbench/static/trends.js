@@ -16,11 +16,11 @@ export const countryName = (cc) => { try { return (cc && cc !== "??" && regionNa
 const ORIGIN = { crime: "Cybercrime" };
 const originLabel = (o) => (!o ? "" : ORIGIN[o] || countryName(o));
 
-function sparkline(values, w = 92, hgt = 26) {
+function sparkline(values, w = 64, hgt = 24) {
   const max = Math.max(1, ...values);
   const step = values.length > 1 ? w / (values.length - 1) : w;
   const pts = values.map((v, i) => `${(i * step).toFixed(1)},${(hgt - 2 - (v / max) * (hgt - 4)).toFixed(1)}`).join(" ");
-  return svg("svg", { class: "spark", viewBox: `0 0 ${w} ${hgt}`, width: w, height: hgt, "aria-hidden": "true" },
+  return svg("svg", { class: "spark", viewBox: `0 0 ${w} ${hgt}`, width: w, height: hgt, preserveAspectRatio: "none", "aria-hidden": "true" },
     svg("polyline", { points: `0,${hgt} ${pts} ${w},${hgt}`, class: "spark-fill" }),
     svg("polyline", { points: pts, class: "spark-line" }));
 }
@@ -45,7 +45,13 @@ function barChart(values, labels, { w = 640, hgt = 120, highlightLast = false } 
     r.append(svg("title", {}, document.createTextNode(`${labels[i]}: ${v}`)));
     g.append(r);
   });
-  return g;
+  g.append(svg("rect", { x: 0, y: hgt, width: w, height: 1, class: "baseline" }));
+  if (!labels.length) return g;
+  // date labels as HTML: text inside a stretched SVG would be distorted
+  const fmt = (d) => { const t = new Date(`${d}T12:00:00`); return isNaN(t) ? d : t.toLocaleDateString(undefined, { day: "numeric", month: "short" }); };
+  const mid = Math.floor(labels.length / 2);
+  return h("div", { class: "bars-wrap" }, g,
+    h("div", { class: "bars-axis" }, h("span", {}, fmt(labels[0])), h("span", {}, fmt(labels[mid])), h("span", {}, highlightLast ? "today" : fmt(labels.at(-1)))));
 }
 
 export function initTrends(deps) {
@@ -91,7 +97,7 @@ export function initTrends(deps) {
     const period = h("div", { class: "seg" }, ...[[7, "7 days"], [14, "14 days"], [30, "30 days"]].map(([v, t]) =>
       h("button", { class: st.days === v ? "active" : "", onclick: () => { st.days = v; save(); loadMentions(); } }, t)));
     const row = (r, onclick) => h("li", { class: "trow", onclick },
-      h("div", { class: "tname" }, h("span", {}, r.name), r.origin && r.origin !== "crime" ? flag(r.origin) : null,
+      h("div", { class: "tname" }, h("span", { title: r.name }, r.name), r.origin && r.origin !== "crime" ? flag(r.origin) : null,
         r.kev ? h("span", { class: "tag solid-kev" }, "KEV") : null),
       sparkline(r.spark),
       h("div", { class: "tcount" }, r.count),
@@ -272,7 +278,8 @@ export function initTrends(deps) {
       h("div", { class: "tgrid two" },
         h("section", { class: "card" }, h("div", { class: "card-head" }, h("h2", {}, "Groups")),
           h("ul", { class: "tlist" }, ...d.top_groups.map((g) => h("li", { class: "trow", onclick: () => { st.group = g.group; loadRansom(); } },
-            h("div", { class: "tname" }, h("span", {}, g.group), g.entity ? h("button", { class: "btn small ghost", title: "Profile", onclick: (ev) => { ev.stopPropagation(); openEntity(g.entity); } }, "Profile", icon("chevron-right")) : null),
+            h("div", { class: "tname" }, h("span", { title: g.group }, g.group),
+              g.entity ? h("button", { class: "icon-btn tiny", title: `Open the ${g.group} profile`, "aria-label": `${g.group} profile`, onclick: (ev) => { ev.stopPropagation(); openEntity(g.entity); } }, icon("chevron-right")) : null),
             h("span", { class: "hb-track wide" }, h("span", { class: "hb-fill", style: `width:${(g.count / maxG) * 100}%` })),
             h("div", { class: "tcount" }, g.count),
             deltaBadge({ count: g.count, prev: g.prev, new: g.prev === 0 && g.count >= 2, spiking: g.prev !== null && g.count >= 3 && g.count >= 2 * g.prev + 1 }))))),

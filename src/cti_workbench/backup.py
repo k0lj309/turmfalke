@@ -60,5 +60,7 @@ def list_backups(db: Database) -> list[dict]:
 
 
 def due(db: Database, hours: int = 20) -> bool:
+    if not list_backups(db):  # e.g. the database was moved to a new machine (homelab)
+        return True
     last = db.get_meta("last_backup")
     return not last or datetime.fromisoformat(last) < datetime.now(timezone.utc) - timedelta(hours=hours)

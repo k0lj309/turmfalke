@@ -120,3 +120,13 @@ def test_phone_access_requires_token(app):
 def test_settings_ransom_countries(client):
     s = client.patch("/api/settings", json={"ransom_countries": ["de", "AT", "xx1", "DE"]}, headers=W).json()["settings"]
     assert s["ransom_countries"] == ["AT", "DE"]
+
+
+def test_backup_due_when_folder_is_empty(tmp_path):
+    from cti_workbench import backup
+    from cti_workbench.db import Database
+    db = Database(tmp_path / "moved.db")
+    db.set_meta("last_backup", datetime.now(timezone.utc).isoformat())  # copied from another machine
+    assert backup.due(db)
+    backup.make_backup(db, {})
+    assert not backup.due(db)
