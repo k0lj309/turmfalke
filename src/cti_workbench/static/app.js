@@ -3,7 +3,8 @@ import { TYPE_LABELS, TOOLS, lookupLinks, lookupConfig, builtinServices } from "
 import { h, $, $$, safeUrl, ext, tag, api, ago, fmtDate, escapeRe, toast, copy, modal, closeModal } from "./util.js";
 import { initTrends } from "./trends.js";
 
-const isPhone = () => matchMedia("(max-width: 760px)").matches;
+const isPhone = () => matchMedia("(max-width: 700px), (max-height: 500px) and (pointer: coarse)").matches;
+const isCompact = () => matchMedia("(max-width: 1280px)").matches || isPhone(); // filters live in a drawer
 
 // Refang / defang (mirrors ioc.py closely enough for UI use)
 function refang(t) {
@@ -374,7 +375,7 @@ function openDrawer() { $("#sidebar").classList.add("open"); $("#drawer-backdrop
 function closeDrawer() { $("#sidebar")?.classList.remove("open"); $("#drawer-backdrop")?.classList.remove("show"); }
 $("#btn-filters").addEventListener("click", openDrawer);
 $("#drawer-backdrop").addEventListener("click", closeDrawer);
-$("#sidebar").addEventListener("click", (e) => { if (isPhone() && e.target.closest("li, .chip")) setTimeout(closeDrawer, 120); });
+$("#sidebar").addEventListener("click", (e) => { if (isCompact() && e.target.closest("li, .chip")) setTimeout(closeDrawer, 120); });
 
 let noteTimer;
 function renderDetail(it) {
@@ -992,8 +993,8 @@ async function renderPhone() {
     : !ts.running ? "Tailscale is installed but not connected. Open the Tailscale app and log in."
     : `Connected as ${ts.dns || ts.ip}`;
   const steps = h("ol", { class: "steps" },
-    h("li", {}, "Install ", h("strong", {}, "Tailscale"), " on your iPhone from the App Store and sign in with the same account as this Mac."),
-    h("li", {}, "Scan the QR code with the iPhone camera. It opens the workbench and signs you in."),
+    h("li", {}, "Install ", h("strong", {}, "Tailscale"), " on your iPhone or iPad from the App Store and sign in with the same account as this Mac."),
+    h("li", {}, "Scan the QR code with the camera. It opens the workbench and signs you in. Do this once on each device."),
     h("li", {}, "In Safari tap ", h("strong", {}, "Share → Add to Home Screen"), ". The icon opens it like an app."));
   body.replaceChildren(
     h("div", { class: "card" },
@@ -1011,11 +1012,11 @@ async function renderPhone() {
             h("button", { class: "btn small ghost", onclick: () => copy(r.signin_url, "Sign-in link copied") }, "Copy sign-in link")),
           h("p", { class: "muted small" }, "Only devices signed in to your Tailscale account can reach this address, and they still need this token once. Keep it private."),
           h("button", { class: "btn small warn", onclick: async () => {
-            if (!confirm("Create a new token? Phones that are signed in now will have to sign in again.")) return;
+            if (!confirm("Create a new token? iPhones and iPads that are signed in now will have to sign in again.")) return;
             await api("/api/remote/token", { method: "POST" }); toast("New token created"); renderPhone();
-          } }, "Sign out all phones (new token)"))) : null),
-    h("div", { class: "card" }, h("h2", {}, "Set up your iPhone"), steps,
-      h("p", { class: "muted small" }, "Desktop alerts stay on the Mac. The phone always shows the same data as the Mac, and the app must be running on the Mac for the phone to load.")),
+          } }, "Sign out all devices (new token)"))) : null),
+    h("div", { class: "card" }, h("h2", {}, "Set up your iPhone or iPad"), steps,
+      h("p", { class: "muted small" }, "Desktop alerts stay on the Mac. Every device shows the same data as the Mac, and the app must be running on the Mac for them to load. On iPad the layout adapts to portrait, landscape and Split View, and keyboard shortcuts work with a hardware keyboard.")),
   );
 }
 

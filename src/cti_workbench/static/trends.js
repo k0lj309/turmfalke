@@ -129,6 +129,12 @@ export function initTrends(deps) {
     $("#tab-trends").classList.remove("with-panel");
   }
   window.addEventListener("popstate", () => { if (st.entity && history.state?.entity !== st.entity) closeEntity(); });
+  // On iPad and smaller the profile slides over the page: tapping beside it closes it.
+  $("#tab-trends .trends-main").addEventListener("click", (e) => {
+    if (!st.entity || !matchMedia("(max-width: 1280px)").matches) return;
+    e.preventDefault(); e.stopPropagation();
+    history.back();
+  }, true);
 
   function renderEntity(p) {
     const e = p.entity;

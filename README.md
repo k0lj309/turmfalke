@@ -42,16 +42,21 @@ Turn on **🔔 Alerts** to get a desktop notification when a new HIGH-priority m
 
 Press `?` in the app to see all keyboard shortcuts.
 
-## On your iPhone
+## On your iPhone or iPad
 
-The layout adapts to the phone: tabs at the bottom, filters in a ☰ drawer, articles full screen with a Back button.
+The layout adapts to the screen:
 
-1. Install Tailscale on the Mac and the iPhone and sign in to both with the same account.
+- **iPhone**: tabs at the bottom, filters in a ☰ drawer, articles full screen with a Back button. Turned sideways, the list header scrolls away to leave room for articles.
+- **iPad** (portrait, landscape and Split View): the list and the article sit side by side, filters open from ☰, and actor profiles slide in from the right (tap beside one to close it). On the large iPad Pro in landscape you get the full desktop layout. Buttons are larger on touch screens, and with a keyboard all shortcuts work.
+
+To set it up:
+
+1. Install Tailscale on the Mac and on each iPhone or iPad, and sign in with the same account.
 2. On the Mac, open **Admin → Phone access** and turn on **Allow phone access**. The app then also listens on the Mac's Tailscale address, which only your own Tailscale devices can reach. It never listens on Wi-Fi or office networks.
-3. Scan the QR code with the iPhone camera. It signs the phone in with an access token, which is stored as a cookie.
+3. Scan the QR code with each device's camera. It signs the device in with an access token, which is stored as a cookie.
 4. In Safari, tap **Share → Add to Home Screen**.
 
-Devices that aren't signed in only see a sign-in page. **Sign out all phones** creates a new token. Phone access can only be turned on or off, or the token renewed, on the Mac itself. The Mac must be awake and the app running.
+Devices that aren't signed in only see a sign-in page. **Sign out all devices** creates a new token. Phone access can only be turned on or off, or the token renewed, on the Mac itself. The Mac must be awake and the app running.
 
 ## Backups
 
