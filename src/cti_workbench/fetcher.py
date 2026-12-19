@@ -30,14 +30,41 @@ def now_iso() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
 
 
+# Date formats feedparser does not understand, seen in real feeds
+# (e.g. CrowdStrike: "Dec 18, 2026 00:00:00-0600").
+_LOOSE_FORMATS = (
+    "%b %d, %Y %H:%M:%S%z", "%B %d, %Y %H:%M:%S%z", "%b %d, %Y %H:%M:%S", "%B %d, %Y %H:%M:%S",
+    "%b %d, %Y", "%B %d, %Y", "%d %b %Y %H:%M:%S %z", "%d %B %Y", "%d %b %Y",
+    "%Y-%m-%d %H:%M:%S%z", "%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S%z", "%Y-%m-%d",
+    "%d.%m.%Y %H:%M", "%d.%m.%Y", "%m/%d/%Y",
+)
+
+
+def _parse_loose(value: str) -> datetime | None:
+    v = re.sub(r"\s+", " ", value or "").strip()
+    v = re.sub(r"\s*(GMT|UTC|Z)$", "+0000", v)
+    for fmt in _LOOSE_FORMATS:
+        try:
+            dt = datetime.strptime(v, fmt)
+        except ValueError:
+            continue
+        return dt.astimezone(timezone.utc) if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+    return None
+
+
 def _entry_time(entry) -> datetime | None:
+    present = set(dict.keys(entry))  # plain dict keys: no feedparser "updated" fallback warnings
     for key in ("published_parsed", "updated_parsed", "created_parsed"):
-        t = entry.get(key)
+        t = entry[key] if key in present else None
         if t:
             try:
                 return datetime(*t[:6], tzinfo=timezone.utc)  # feedparser gives UTC
             except (TypeError, ValueError):
                 continue
+    for key in ("published", "updated", "created", "date"):
+        dt = _parse_loose(entry[key] if key in present else "")
+        if dt:
+            return dt
     return None
 
 
@@ -74,15 +101,17 @@ def parse_feed(content: bytes, feed_id: int, max_age_days: int = 60) -> list[tup
     fetched = now_iso()
     cutoff = datetime.now(timezone.utc) - timedelta(days=max_age_days)
     rows = []
+    # Entries without a readable date get the fetch time; such rows have published == fetched,
+    # and the database keeps the time they were *first* seen (INSERT OR IGNORE).
     for e in parsed.entries:
         link = (e.get("link") or "").strip()
         title = re.sub(r"\s+", " ", strip_emoji(html_to_text(e.get("title") or ""))).strip()
         if not link or not title or urlparse(link).scheme not in ("http", "https"):
             continue
-        ts = _entry_time(e) or datetime.now(timezone.utc)
-        if ts > datetime.now(timezone.utc) + timedelta(days=1):
-            ts = datetime.now(timezone.utc)  # some feeds put future dates
-        if ts < cutoff:
+        ts = _entry_time(e)
+        if ts and ts > datetime.now(timezone.utc) + timedelta(days=1):
+            ts = None  # some feeds put future dates
+        if ts and ts < cutoff:
             continue
         rows.append(
             (
@@ -91,7 +120,7 @@ def parse_feed(content: bytes, feed_id: int, max_age_days: int = 60) -> list[tup
                 title[:500],
                 link,
                 strip_emoji(_clean_summary(e)),
-                ts.replace(microsecond=0).isoformat(),
+                ts.replace(microsecond=0).isoformat() if ts else fetched,
                 fetched,
             )
         )
@@ -142,12 +171,18 @@ async def fetch_feed(db: Database, client: httpx.AsyncClient, feed, keep_days: i
                 status, error = "error", "not a feed"
             with db.tx() as c:
                 before = c.total_changes
+                # A unique (feed_id, link) index also ignores re-posts under a new GUID.
                 c.executemany(
                     "INSERT OR IGNORE INTO articles(id, feed_id, title, link, summary, published, fetched) "
                     "VALUES(?,?,?,?,?,?,?)",
                     rows,
                 )
                 new = c.total_changes - before
+                # Stored with a guessed date (first seen) but the feed now has a real one: use it.
+                c.executemany(
+                    "UPDATE articles SET published = ? WHERE feed_id = ? AND link = ? AND published = fetched",
+                    [(r[5], r[1], r[3]) for r in rows if r[5] != r[6]],
+                )
             etag = resp.headers.get("etag")
             lastmod = resp.headers.get("last-modified")
     except Exception as exc:  # network errors, parse errors

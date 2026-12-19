@@ -97,6 +97,7 @@ class Database:
         with self.tx() as c:
             c.executescript(SCHEMA)
         self._seed()
+        self._dedupe_links()
 
     @contextmanager
     def tx(self) -> Iterator[sqlite3.Connection]:
@@ -130,6 +131,19 @@ class Database:
             )
 
     # --- seed -------------------------------------------------------------
+    def _dedupe_links(self) -> None:
+        """One row per (feed, link): feeds that re-post an item under a new GUID made duplicates."""
+        with self.tx() as c:
+            if c.execute("SELECT 1 FROM sqlite_master WHERE name = 'idx_articles_feed_link'").fetchone():
+                return
+            c.execute(
+                "DELETE FROM articles WHERE rowid NOT IN ("
+                " SELECT rowid FROM (SELECT rowid, ROW_NUMBER() OVER (PARTITION BY feed_id, link"
+                "  ORDER BY starred DESC, (note != '') DESC, read DESC, published ASC, fetched ASC) AS rn FROM articles)"
+                " WHERE rn = 1)"
+            )
+            c.execute("CREATE UNIQUE INDEX idx_articles_feed_link ON articles(feed_id, link)")
+
     def _migrate_palette(self) -> None:
         if self.get_meta("palette_v2"):
             return
