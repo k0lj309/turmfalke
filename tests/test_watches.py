@@ -186,3 +186,38 @@ def test_backfill_adds_last_week_on_request(tmp_path):
         r = c.post(f"/api/watches/{w['id']}/backfill", json={"days": 7}, headers=W).json()
         assert r["added"] == 0 and r["watch"]["total"] == 0
         assert c.post("/api/watches/999/backfill", json={}, headers=W).status_code == 404
+
+
+def test_alert_details_explain_the_hit(tmp_path):
+    db, feed = _db(tmp_path)
+    long_intro = "Security teams had a busy week with many patches and several advisories from vendors. " * 3
+    with db.tx() as c:
+        c.execute("INSERT INTO articles(id, feed_id, title, link, summary, published, fetched) VALUES(?,?,?,?,?,?,?)",
+                  ("a1", feed, "Patch now", "https://news.example/a1",
+                   long_intro + "APT28 exploited <b>Fortinet</b> FortiWeb via CVE-2025-1111 before the fix.", iso(days=1), iso(days=1)))
+        c.execute("INSERT INTO kev(cve, vendor, product, name, date_added, due_date, ransomware) VALUES('CVE-2025-1111','Fortinet','FortiWeb','FortiWeb Path Traversal',?,'2099-01-23','Known')", (iso(days=2)[:10],))
+        c.execute("INSERT INTO ransom_victims(id, victim, grp, country, sector, discovered, domain, url, description) VALUES('v1','Example GmbH','akira','DE','Manufacturing',?,'example.de','','Akira says it took 40 GB of contracts.')", (iso(days=1),))
+    idx = EntityIndex()
+    q = watches.create(db, "Forti", "query", {"q": "Fortinet"})
+    e = watches.create(db, "Akira", "entity", {"entity": "akira"})
+    k = watches.create(db, "Forti KEV", "kev", {"terms": ["Fortinet"]})
+    for wid in (q, e, k):
+        watches.backfill(db, wid, idx.of)
+    alerts = [dict(r) for r in db.query("SELECT * FROM alerts ORDER BY watch_id")]
+    watches.details(db, alerts, idx.of)
+    by = {a["ref"]: a["info"] for a in alerts}
+
+    art = by["a1"]
+    assert art["type"] == "article"
+    assert any(s["m"] and s["t"] == "Fortinet" for s in art["snippet"])          # the hit is marked
+    assert art["snippet"][0]["t"] == "…"                                          # cut to the part that matters
+    assert "<b>" not in "".join(s["t"] for s in art["snippet"])                    # no HTML
+    assert {"id": "CVE-2025-1111", "kev": True} in art["cves"]
+    assert any(n["id"] == "apt28" for n in art["names"])
+
+    v = by["rv:v1"]
+    assert v["type"] == "victim" and v["country"] == "DE" and v["domain"] == "example.de" and v["group_entity"] == "akira"
+    assert "40 GB" in "".join(s["t"] for s in v["snippet"])
+
+    kv = by["kev:CVE-2025-1111"]
+    assert kv["type"] == "kev" and kv["ransomware"] and kv["due"] == "2099-01-23" and kv["product"] == "FortiWeb"

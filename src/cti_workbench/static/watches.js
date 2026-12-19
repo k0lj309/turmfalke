@@ -1,5 +1,6 @@
 // Watches tab: saved searches (left) and the alert inbox (right), plus the watch editor.
 import { h, $, api, ago, toast, icon, modal, closeModal } from "./util.js";
+import { countryName } from "./trends.js";
 
 const KINDS = [
   ["query", "Search", "search"],
@@ -12,7 +13,7 @@ const SYNTAX = 'Words match whole words. "exact phrase" · prefix* · AND (or a 
 
 const list = (v) => (Array.isArray(v) ? v : String(v || "").split(/[,\n]/)).map((x) => x.trim()).filter(Boolean);
 
-export function initWatches({ openArticle, openLookup, categories, settings, onUnread }) {
+export function initWatches({ openArticle, openLookup, openEntity, categories, settings, onUnread }) {
   const st = { watches: [], sel: null, unreadOnly: false, entities: null };
 
   async function entitiesList() {
@@ -111,6 +112,48 @@ export function initWatches({ openArticle, openLookup, categories, settings, onU
     return list.length ? btn : null;
   }
 
+  // [{t, m}] -> text with the matching words marked (built as nodes, never as HTML)
+  const marked = (parts) => parts.map((p) => (p.m ? h("mark", {}, p.t) : p.t));
+  const fmtDay = (iso) => (iso ? new Date(iso.length === 10 ? iso + "T12:00:00" : iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "");
+
+  // The lines under an alert: why it fired and the facts that matter, per kind of alert.
+  function alertInfo(i, markRead, a) {
+    const entChip = (id, name, type) => h("button", { class: `chip ent ent-${type || "actor"}`, title: "Open profile",
+      onclick: () => { markRead(); openEntity(id); } }, name);
+    if (i.type === "article") {
+      const facts = [
+        ...i.names.map((e) => entChip(e.id, e.name, e.type)),
+        ...i.cves.map((c) => h("button", { class: "chip", title: "Look up", onclick: () => { markRead(); openLookup(c.id); } },
+          c.id, c.kev ? h("span", { class: "tag solid-kev" }, "KEV") : null)),
+      ];
+      return [
+        i.snippet.length ? h("p", { class: "w-why" }, i.from_full_text ? h("span", { class: "w-src" }, "In the story: ") : null, ...marked(i.snippet)) : null,
+        facts.length ? h("div", { class: "w-facts" }, ...facts) : null,
+      ].filter(Boolean);
+    }
+    if (i.type === "victim") {
+      return [
+        h("div", { class: "w-facts" },
+          a.kind === "entity" ? null : i.group_entity ? entChip(i.group_entity, i.group_name, "ransomware") : h("span", { class: "tag outline" }, i.group),
+          i.country ? h("span", { class: "w-fact" }, icon("globe"), countryName(i.country)) : null,
+          i.sector ? h("span", { class: "w-fact" }, i.sector) : null,
+          i.domain && i.domain !== i.victim ? h("span", { class: "w-fact mono" }, i.domain) : null),
+        i.snippet.length ? h("p", { class: "w-why" }, h("span", { class: "w-src" }, "The group writes: "), ...marked(i.snippet)) : null,
+      ].filter(Boolean);
+    }
+    if (i.type === "kev") {
+      const pct = i.epss ? i.epss.score * 100 : null;
+      return [h("div", { class: "w-facts" },
+        [i.vendor, i.product].filter(Boolean).length ? h("span", { class: "w-fact strong" }, [i.vendor, i.product].filter(Boolean).join(" · ")) : null,
+        i.ransomware ? h("span", { class: "tag solid-kev", title: "CISA: known to be used in ransomware campaigns" }, "Used by ransomware") : null,
+        pct !== null ? h("span", { class: "tag epss" + (i.epss.score >= 0.1 ? " hot" : ""), title: "Chance of exploitation in the next 30 days (FIRST EPSS)" },
+          `EPSS ${pct < 1 ? "<1" : pct >= 99.5 ? ">99" : Math.round(pct)}%`) : null,
+        i.added ? h("span", { class: "w-fact" }, `added ${fmtDay(i.added)}`) : null,
+        i.due ? h("span", { class: "w-fact", title: "Deadline for US federal agencies to patch" }, `patch by ${fmtDay(i.due)}`) : null)];
+    }
+    return [];
+  }
+
   function alertRow(a, showWatch) {
     const li = h("li", { class: a.read ? "read" : "" });
     const markRead = async () => {
@@ -128,14 +171,17 @@ export function initWatches({ openArticle, openLookup, categories, settings, onU
       else if (a.link) window.open(a.link, "_blank", "noopener,noreferrer");
     };
     const cve = a.ref.startsWith("kev:") ? a.ref.slice(4) : null;
+    const info = a.info || {};
+    const title = info.title_marks?.some((s) => s.m) ? marked(info.title_marks) : [a.title];
     li.append(
       h("span", { class: "w-dot", title: a.read ? "Read" : "Unread" }),
       h("div", { class: "w-main" },
-        h("a", { class: "w-title", href: a.link || "#", onclick: openIt }, a.title),
+        h("a", { class: "w-title", href: a.link || "#", onclick: openIt }, ...title),
         h("div", { class: "w-meta" },
           showWatch ? h("span", { class: "w-watch" }, icon(KIND[a.kind]?.ic || "bell"), a.watch) : null,
-          h("span", {}, a.source), a.detail ? h("span", {}, a.detail) : null,
-          h("span", { title: a.happened }, ago(a.happened)))),
+          h("span", {}, a.source), a.detail && info.type !== "victim" && info.type !== "kev" ? h("span", {}, a.detail) : null,
+          h("span", { title: new Date(a.happened).toLocaleString() }, info.type === "victim" ? `posted ${ago(a.happened)}` : ago(a.happened))),
+        ...alertInfo(info, markRead, a)),
       h("div", { class: "w-actions" },
         cve ? h("button", { class: "btn small ghost", onclick: () => { markRead(); openLookup(cve); } }, "Look up") : null,
         a.read ? null : h("button", { class: "icon-btn", title: "Mark read", "aria-label": "Mark read", onclick: markRead }, icon("check"))),

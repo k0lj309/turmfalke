@@ -1198,6 +1198,7 @@ function setFeedProblems(list) {
 const watchesUI = initWatches({
   openArticle: (id) => { showTab("news"); jumpTo(id); },
   openLookup: (text) => openLookup(text),
+  openEntity: (id) => { showTab("trends"); trendsUI.openEntity(id); },
   categories: () => [...new Set(state.feeds.filter((f) => f.enabled).map((f) => f.category))].sort(),
   settings: () => state.settings,
   onUnread: setWatchUnread,

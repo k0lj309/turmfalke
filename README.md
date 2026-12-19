@@ -101,6 +101,8 @@ With the **bell** in the top right turned on, you also get a **desktop notificat
 
 **Also search the full story** (search and actor watches): by default a watch sees what the feed delivers, usually the headline and a short teaser. With this switch on, Kestrel opens each new article once and reads the story itself (menus, sidebars, "related stories" and comments are left out), so a vendor or actor named only in the fifth paragraph still alerts. Such alerts say "found in the full text". The **Test** button can only use stories Kestrel has already read.
 
+**Each alert explains itself**: the matching words are marked in a short excerpt (from the story if it was found in the full text), followed by the facts that matter: other actors, malware and vendors named in the story and its CVEs (with KEV); for a ransomware victim its country, sector, website and what the group writes; for a KEV entry the product, whether it is used by ransomware, EPSS and the patch deadline. Names and CVEs are clickable.
+
 **A new watch starts quiet**: it alerts on what arrives after you create it, so it doesn't flood you with old news. To see right away what it catches, leave **Start with matches from the last 7 days** on when you create it, or use **Show matches from the last 7 days** in an empty inbox. Both add real matches only.
 
 Create watches with **+ New watch** in the Watches tab, or with the **Watch** buttons: next to the News search (takes the search text), on every actor profile, and on the ransomware page (takes the filters). **Test on the last 30 days** shows what the watch would have found before you save it.

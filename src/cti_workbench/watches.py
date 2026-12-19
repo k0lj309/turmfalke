@@ -405,6 +405,103 @@ def backfill(db: Database, wid: int, entity_index: Callable[[dict], frozenset[st
         return c.total_changes - before
 
 
+# --- details for the inbox ------------------------------------------------------------
+
+SNIPPET = 220
+_URLS = re.compile(r"\bhttps?://\S+|\bwww\.\S+", re.I)
+_CVE = re.compile(r"\bCVE-\d{4}-\d{4,7}\b", re.I)
+_TAGS = re.compile(r"<[^>]+>")
+
+
+def _highlighters(kind: str, spec: dict) -> list[re.Pattern]:
+    """What made the watch fire, as regexes to mark in the text."""
+    if kind == "query":
+        try:
+            return [t.rx for t in _walk(parse(spec["q"]), False) if t]
+        except (QueryError, KeyError):
+            return []
+    if kind == "entity":
+        e = entities.BY_ID.get(spec.get("entity", ""))
+        return [re.compile(rx, re.I) for rx in (term_to_regex(t) for t in (e.terms if e else [])) if rx]
+    return []
+
+
+def _snippet(text: str, rxs: list[re.Pattern], size: int = SNIPPET) -> list[dict]:
+    """About `size` characters around the first hit, as [{"t": text, "m": is_hit}] (no HTML)."""
+    text = re.sub(r"\s+", " ", _URLS.sub(" ", _TAGS.sub(" ", text or ""))).strip()
+    if not text:
+        return []
+    hits = sorted({(m.start(), m.end()) for rx in rxs for m in rx.finditer(text) if m.end() > m.start()})
+    start = 0
+    if hits and hits[0][0] > 60:  # start shortly before the hit, so it is visible even on a phone
+        start = text.rfind(" ", 0, hits[0][0] - 50) + 1
+    end = min(len(text), start + size)
+    if end < len(text):
+        end = text.rfind(" ", start, end) if text.rfind(" ", start, end) > start else end
+    out, pos = [], start
+    if start > 0:
+        out.append({"t": "…", "m": False})
+    for a, b in hits:
+        if a < pos or b > end:
+            continue
+        if a > pos:
+            out.append({"t": text[pos:a], "m": False})
+        out.append({"t": text[a:b], "m": True})
+        pos = b
+    if pos < end:
+        out.append({"t": text[pos:end], "m": False})
+    if end < len(text):
+        out.append({"t": " …", "m": False})
+    return out
+
+
+def details(db: Database, alerts: list[dict], entity_index: Callable[[dict], frozenset[str]]) -> None:
+    """Add `info` to each alert: why it fired and the facts that matter, so the inbox can be
+    read without opening every item. Read-only; computed when the inbox is shown."""
+    specs = {w["id"]: (w["kind"], json.loads(w["spec"])) for w in db.query("SELECT id, kind, spec FROM watches")}
+    marks: dict[int, list[re.Pattern]] = {}
+    kev = {r["cve"] for r in db.query("SELECT cve FROM kev")}
+    group_entity = {g.lower(): e for e in entities.ENTITIES for g in e.rl_groups}
+    for a in alerts:
+        kind, spec = specs.get(a["watch_id"], ("", {}))
+        ref = a["ref"]
+        info: dict[str, Any] = {}
+        if ref.startswith("rv:"):
+            v = db.one("SELECT * FROM ransom_victims WHERE id = ?", (ref[3:],))
+            if v:
+                e = group_entity.get(v["grp"].lower())
+                info = {"type": "victim", "victim": v["victim"], "domain": v["domain"], "country": v["country"], "sector": v["sector"],
+                        "group": v["grp"], "group_entity": e.id if e else None, "group_name": e.name if e else v["grp"],
+                        "discovered": v["discovered"], "snippet": _snippet(v["description"], [])}
+        elif ref.startswith("kev:"):
+            k = db.one("SELECT * FROM kev WHERE cve = ?", (ref[4:],))
+            if k:
+                ep = db.one("SELECT score, percentile FROM epss WHERE cve = ?", (k["cve"],))
+                info = {"type": "kev", "cve": k["cve"], "vendor": k["vendor"], "product": k["product"], "name": k["name"],
+                        "added": k["date_added"], "due": k["due_date"], "ransomware": (k["ransomware"] or "").lower() == "known",
+                        "epss": dict(ep) if ep else None}
+        else:
+            art = db.one("SELECT a.id, a.title, a.summary, a.content, f.name AS source FROM articles a JOIN feeds f ON f.id = a.feed_id WHERE a.id = ?", (ref,))
+            if art:
+                art = dict(art)
+                if a["watch_id"] not in marks:
+                    marks[a["watch_id"]] = _highlighters(kind, spec)
+                rxs = marks[a["watch_id"]]
+                in_full = "full text" in (a.get("detail") or "")
+                text = art["summary"]
+                if in_full and art["content"] and not any(rx.search(f"{art['title']} {art['summary']}") for rx in rxs):
+                    text = art["content"][:FULLTEXT_CHARS]
+                own = spec.get("entity") if kind == "entity" else None
+                names = [entities.BY_ID[i] for i in entity_index(art) if i != own and i in entities.BY_ID]
+                names.sort(key=lambda e: (["actor", "ransomware", "malware", "product"].index(e.type) if e.type in ("actor", "ransomware", "malware", "product") else 9, e.name))
+                cves = sorted({c.upper() for c in _CVE.findall(f"{art['title']} {art['summary']} {text if in_full else ''}")})
+                info = {"type": "article", "snippet": _snippet(text, rxs), "from_full_text": in_full,
+                        "title_marks": [s for s in _snippet(art["title"], rxs, 1000)] if rxs else [],
+                        "names": [{"id": e.id, "name": e.name, "type": e.type} for e in names[:6]],
+                        "cves": [{"id": c, "kev": c in kev} for c in cves[:5]]}
+        a["info"] = info
+
+
 def fulltext_candidates(db: Database) -> list[dict]:
     """New articles whose page should be read before the watches run: only when a watch asks for
     full text, only stories it could still alert on, each page once."""
@@ -545,7 +642,9 @@ def router(db: Database, entity_index: Callable[[dict], frozenset[str]]) -> APIR
             "SELECT a.*, w.name AS watch, w.kind, (SELECT 1 FROM articles x WHERE x.id = a.ref) AS article "
             f"FROM alerts a JOIN watches w ON w.id = a.watch_id WHERE {' AND '.join(where)} "
             "ORDER BY a.created DESC, a.happened DESC LIMIT ?", (*params, max(1, min(limit, 1000))))
-        return {"items": [dict(x) | {"read": bool(x["read"]), "article": bool(x["article"])} for x in rows], "unread": unread(db)}
+        items = [dict(x) | {"read": bool(x["read"]), "article": bool(x["article"])} for x in rows]
+        details(db, items, entity_index)
+        return {"items": items, "unread": unread(db)}
 
     @r.post("/api/alerts/read")
     def mark_read(body: dict = Body(...)):
