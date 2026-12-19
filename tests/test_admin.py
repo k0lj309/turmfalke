@@ -36,10 +36,20 @@ def test_settings_validation(client):
 
 
 def test_reset_keeps_custom_links(client):
-    client.patch("/api/settings", json={"retention_days": 200, "custom_tools": [{"n": "Wiki", "u": "https://wiki.example"}]}, headers=W)
+    siem = [{"name": "SIEM", "url": "https://siem.example/?q={e}", "types": ["ipv4"]}]
+    client.patch("/api/settings", json={"retention_days": 200, "custom_lookups": siem}, headers=W)
     s = client.post("/api/settings/reset", json={}, headers=W).json()["settings"]
     assert s["retention_days"] == 60
-    assert s["custom_tools"][0]["n"] == "Wiki"
+    assert s["custom_lookups"] == siem
+
+
+def test_old_toolbox_settings_are_ignored(client):
+    """Configs exported before the Toolbox was removed still import cleanly."""
+    old = {"app": "cti-workbench", "version": 1, "settings": {"retention_days": 90, "custom_tools": [{"n": "Wiki", "u": "https://wiki.example"}]}}
+    r = client.post("/api/admin/import", json=old, headers=W)
+    assert r.status_code == 200, r.text
+    s = client.get("/api/settings").json()["settings"]
+    assert s["retention_days"] == 90 and "custom_tools" not in s
 
 
 def test_export_import_roundtrip(client, tmp_path):

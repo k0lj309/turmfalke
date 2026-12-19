@@ -22,7 +22,6 @@
   <nav class="tabs" role="tablist">
     <button class="tab active" data-tab="news" role="tab">News <span class="pill" id="tab-unread"></span></button>
     <button class="tab" data-tab="trends" role="tab">Trends</button>
-    <button class="tab" data-tab="toolbox" role="tab">Toolbox</button>
     <button class="tab" data-tab="settings" role="tab">Admin</button>
   </nav>
   <form id="quick-lookup" class="quick" autocomplete="off">
@@ -33,6 +32,7 @@
   <div class="status">
     <span id="status-dot" class="sdot"></span>
     <span id="status-text" class="muted">…</span>
+    <button id="btn-lookup" class="icon-btn" title="Look up indicators (L)">⌕</button>
     <button id="btn-refresh" class="icon-btn" title="Fetch all feeds now (R)">↻</button>
     <button id="btn-notify" class="icon-btn" title="Desktop alerts for new high-priority matches">🔕</button>
     <button id="btn-theme" class="icon-btn" title="Light / dark theme (T)">◐</button>
@@ -109,58 +109,6 @@
   <section class="entity-panel hidden" id="entity-panel"></section>
 </main>
 
-<!-- TOOLBOX -->
-<main id="tab-toolbox" class="tabpanel toolbox hidden">
-  <div class="tb-grid">
-    <section class="card tb-main">
-      <div class="card-head">
-        <h2>Indicator lookup &amp; extraction</h2>
-        <span class="muted small">Defanged values are recognised. Nothing leaves your machine until you click a lookup link.</span>
-      </div>
-      <textarea id="tb-input" class="input mono" rows="7" placeholder="Paste one indicator or a whole report, email, or log…&#10;e.g. 185.220.101[.]4, hxxps://login-micros0ft[.]com/x, CVE-2024-3400, 44d88612fea8a8f36de82e1278abb02f"></textarea>
-      <div class="row">
-        <button id="tb-extract" class="btn primary">Extract &amp; look up <span class="kbd dark">⌘↵</span></button>
-        <button id="tb-defang" class="btn ghost">Defang</button>
-        <button id="tb-refang" class="btn ghost">Refang</button>
-        <button id="tb-clear" class="btn ghost">Clear</button>
-        <span class="spacer"></span>
-        <span id="tb-summary" class="muted"></span>
-      </div>
-      <div id="tb-results"></div>
-    </section>
-
-    <section class="card tb-side">
-      <div class="card-head"><h2>Quick utilities</h2></div>
-      <textarea id="ut-input" class="input mono" rows="4" placeholder="Input"></textarea>
-      <div class="util-btns">
-        <button class="btn small" data-util="b64d">Base64 ↓</button>
-        <button class="btn small" data-util="b64e">Base64 ↑</button>
-        <button class="btn small" data-util="urld">URL ↓</button>
-        <button class="btn small" data-util="urle">URL ↑</button>
-        <button class="btn small" data-util="hexd">Hex → text</button>
-        <button class="btn small" data-util="ts">Timestamp</button>
-        <button class="btn small" data-util="sha256">SHA-256</button>
-        <button class="btn small" data-util="json">Pretty JSON</button>
-        <button class="btn small" data-util="lines">Sort + dedupe</button>
-        <a class="btn small ghost" href="https://gchq.github.io/CyberChef/" target="_blank" rel="noopener noreferrer">CyberChef ↗</a>
-      </div>
-      <div class="out-wrap">
-        <textarea id="ut-output" class="input mono" rows="5" readonly placeholder="Output"></textarea>
-        <button id="ut-copy" class="btn small ghost out-copy" title="Copy output">Copy</button>
-      </div>
-    </section>
-  </div>
-
-  <section class="card">
-    <div class="card-head">
-      <h2>Tool directory</h2>
-      <span class="spacer"></span>
-      <div class="search compact"><span class="quick-icon" aria-hidden="true">⌕</span><input id="td-search" type="search" placeholder="Filter tools"></div>
-    </div>
-    <div id="td-cats" class="chips"></div>
-    <div id="td-grid" class="tool-grid"></div>
-  </section>
-</main>
 
 <!-- ADMIN -->
 <main id="tab-settings" class="tabpanel admin hidden">
@@ -170,7 +118,7 @@
     <button data-sec="alerts"><span class="icon">◉</span>Alerts &amp; digest</button>
     <button data-sec="keywords"><span class="icon">◆</span>Keyword lists</button>
     <button data-sec="feeds"><span class="icon">≋</span>Feeds</button>
-    <button data-sec="lookups"><span class="icon">⌕</span>Lookups &amp; tools</button>
+    <button data-sec="lookups"><span class="icon">⌕</span>Lookups</button>
     <button data-sec="phone"><span class="icon">▯</span>Phone access</button>
     <button data-sec="data"><span class="icon">▤</span>Data &amp; backup</button>
     <div class="admin-foot muted small">Changes save automatically.</div>
@@ -220,11 +168,11 @@
     </section>
 
     <section class="admin-sec" data-sec="lookups">
-      <header class="sec-title"><h1>Lookups &amp; tools</h1><p class="muted">Which services appear next to indicators, plus your own links.</p></header>
+      <header class="sec-title"><h1>Lookups</h1><p class="muted">Which services appear next to indicators in articles, profiles and the lookup, plus your own.</p></header>
       <div class="card"><h2>Indicator extraction</h2><div class="fields" id="f-ioc"></div></div>
       <div class="card">
         <h2>Built-in lookup services</h2>
-        <p class="muted small">Turn off services you don't use. They disappear everywhere: article view, toolbox and quick lookup.</p>
+        <p class="muted small">Turn off services you don't use. They disappear everywhere: articles, actor profiles and the lookup.</p>
         <div id="lk-builtin" class="lk-grid"></div>
       </div>
       <div class="card">
@@ -239,18 +187,6 @@
           <div class="row wrap" id="lk-types"></div>
         </form>
         <div id="lk-custom"></div>
-      </div>
-      <div class="card">
-        <h2>Your own tools</h2>
-        <p class="muted small">Links that show up in the Toolbox directory (category “My tools” unless you name another).</p>
-        <form id="tool-add" class="row wrap">
-          <input name="n" class="input" placeholder="Name" required maxlength="60">
-          <input name="u" class="input grow" type="url" placeholder="https://…" required>
-          <input name="d" class="input grow" placeholder="Short description">
-          <input name="c" class="input" placeholder="Category" value="My tools">
-          <button class="btn primary small" type="submit">Add tool</button>
-        </form>
-        <div id="tool-custom"></div>
       </div>
     </section>
 

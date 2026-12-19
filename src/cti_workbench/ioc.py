@@ -3,7 +3,7 @@
 Two modes:
 - strict (articles): domains and URLs are only taken when they were defanged
   (example[.]com, hxxp://...), because news pages mention many harmless domains.
-- loose (toolbox paste): every domain-looking string is taken, minus file names.
+- loose (lookup paste): every domain-looking string is taken, minus file names.
 """
 
 from __future__ import annotations
@@ -178,7 +178,7 @@ def extract(text: str, strict: bool = False, exclude_domains: set[str] | None = 
 
 
 def detect_type(value: str) -> str | None:
-    """Classify a single indicator (used by the toolbox lookup box)."""
+    """Classify a single indicator (used by the lookup)."""
     v = refang(value.strip())
     if CVE_RE.fullmatch(v):
         return "cve"

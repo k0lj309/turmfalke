@@ -1,22 +1,23 @@
 # CTI Workbench
 
-A personal, local helper for daily threat-intel work. It has four parts:
+A personal, local helper for daily threat-intel work: monitoring and trends, in three tabs.
 
 - **News**: about 35 security news, CERT and vendor-research feeds in one list, filtered by your own keyword lists. High-priority matches and CVEs from CISA's Known Exploited Vulnerabilities (KEV) catalog go to the top. When several sites cover the same story, it appears once.
 - **Trends**: two views.
   - **What's trending**: which threat actors, malware, ransomware groups, vendors and CVEs the news mentions most in the last 7, 14 or 30 days, with a sparkline each. A "rising" or "new" badge marks what jumped compared with the period before. About 150 known names are recognised, including their aliases (Fancy Bear, Forest Blizzard and APT28 all count as APT28).
   - **Ransomware victims**: leak-site victims from ransomware.live, filtered by your countries (Germany, Austria and Switzerland by default), sector and group. It shows a weekly chart by group, the top groups, sectors and countries, and the latest victims.
   - Click any name for its **profile**: aliases, origin, MITRE ATT&CK link, mentions per day, all stories, names mentioned alongside it, and leak-site victims for ransomware groups. **Read reports** downloads the most recent full reports (research and CERT posts first) and pulls out the ATT&CK techniques and indicators.
-- **Toolbox**: paste any text and get every indicator in it (IPs, domains, URLs, hashes, CVEs, ATT&CK IDs, ASNs, emails), with one-click lookups in VirusTotal, urlscan, Shodan and other services. It also has small decode and convert utilities and a directory of about 55 tools.
 - **Admin**: everything adjustable, saved automatically.
   - **General**: refresh interval, how long articles are kept, what the app shows when it opens, mark-read behaviour, how duplicate stories are grouped, theme.
   - **Alerts & digest**: which priorities trigger desktop alerts (and whether KEV CVEs do), and what goes into the digest.
   - **Keyword lists** and **Feeds**: edit, test and add.
-  - **Lookups & tools**: hide lookup services you don't use, add your own (e.g. an internal SIEM search, `https://siem/search?q={e}`), add your own links to the Toolbox.
+  - **Lookups**: hide lookup services you don't use, and add your own (e.g. an internal SIEM search, `https://siem/search?q={e}`). They appear next to every indicator.
   - **Phone access**: open the workbench on your iPhone through Tailscale (see below).
   - **Data & backup**: automatic daily backups, stats, export/import your whole setup as JSON, maintenance (reload KEV, compact the database, delete old articles).
 
 It runs only on your machine (`127.0.0.1`), uses only public sources, and stores everything in one SQLite file in `data/`. Every article you open also shows the actors, malware and vendors it mentions; click one to open its profile.
+
+**Look up indicators** from anywhere: type or paste into the box in the top bar (or press `L`; on iPad portrait and iPhone tap ⌕). One indicator or a whole report, email or log works. You get every IP, domain, URL, hash, CVE, ATT&CK ID, ASN and email in it, defanged ones included, each with one-click links to VirusTotal, urlscan, Shodan and other services, plus copy and copy-defanged.
 
 ## Start
 
@@ -74,7 +75,7 @@ Edit the lists marked "(edit me)" so they cover your tech stack and sector.
 
 ## Notes
 
-- Domains and URLs in articles are picked up only when the article defangs them (`evil[.]com`). Otherwise every news page would produce dozens of harmless domains. The Toolbox has no such filter and extracts everything you paste.
+- Domains and URLs in articles are picked up only when the article defangs them (`evil[.]com`). Otherwise every news page would produce dozens of harmless domains. The lookup has no such filter and extracts everything you paste.
 - Articles older than 60 days are deleted, unless you starred them or wrote a note.
 - Writing to the API requires an `X-CTIWB` header, and only requests sent to localhost (or the Tailscale name, while phone access is on) are answered. Other websites open in your browser therefore can't change your data.
 - Trend counts take at most 3 stories per source, so one source that posts every kernel advisory can't dominate the list. Ransomware leak-site posts are left out of the news trends and counted in the victim tracker instead.

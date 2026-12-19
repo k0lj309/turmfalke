@@ -1,4 +1,4 @@
-import { TYPE_LABELS, TOOLS, lookupLinks, lookupConfig, builtinServices } from "./tools.js";
+import { TYPE_LABELS, lookupLinks, lookupConfig, builtinServices } from "./tools.js";
 
 import { h, $, $$, safeUrl, ext, tag, api, ago, fmtDate, escapeRe, toast, copy, modal, closeModal } from "./util.js";
 import { initTrends } from "./trends.js";
@@ -6,17 +6,7 @@ import { initTrends } from "./trends.js";
 const isPhone = () => matchMedia("(max-width: 700px), (max-height: 500px) and (pointer: coarse)").matches;
 const isCompact = () => matchMedia("(max-width: 1280px)").matches || isPhone(); // filters live in a drawer
 
-// Refang / defang (mirrors ioc.py closely enough for UI use)
-function refang(t) {
-  return t
-    .replace(/\[\s*\.\s*\]|\(\s*\.\s*\)|\{\s*\.\s*\}/g, ".")
-    .replace(/\[\s*dot\s*\]|\(\s*dot\s*\)/gi, ".")
-    .replace(/\[\s*:\s*\]/g, ":")
-    .replace(/\[\s*\/\s*\]/g, "/")
-    .replace(/\[\s*@\s*\]|\[\s*at\s*\]/gi, "@")
-    .replace(/\bhxxp(s?)/gi, "http$1")
-    .replace(/\bfxp\b/gi, "ftp");
-}
+// Defang a value for safe sharing (mirrors ioc.py closely enough for UI use)
 function defangValue(v) {
   const s = v.replace(/^http/i, "hxxp");
   if (s.includes("://")) {
@@ -31,13 +21,6 @@ function defangValue(v) {
   }
   return s.replaceAll(".", "[.]");
 }
-function defangText(t) {
-  return refang(t)
-    .replace(/\b(?:https?|ftp):\/\/[^\s<>"']+/gi, (m) => defangValue(m))
-    .replace(/(?<![\w[])(?:\d{1,3}\.){3}\d{1,3}(?![\w])/g, (m) => m.replaceAll(".", "[.]"))
-    .replace(/(?<![\w.[/@-])(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}(?![\w])/gi, (m) => m.replaceAll(".", "[.]"));
-}
-
 // ---------- state ------------------------------------------------------------
 const prefs = JSON.parse(localStorage.getItem("ctiwb-prefs") || "{}");
 const state = {
@@ -84,7 +67,6 @@ function showTab(name) {
   if (name === "settings") loadAdmin();
   if (name === "trends") trendsUI.show();
   closeDrawer();
-  if (name === "toolbox") setTimeout(() => $("#tb-input").focus(), 0);
 }
 $$(".tab").forEach((b) => b.addEventListener("click", () => showTab(b.dataset.tab)));
 
@@ -471,7 +453,7 @@ async function extractArticleIocs(it, box) {
   }
 }
 
-// ---------- IOC rendering (shared by article view and toolbox) -------------------
+// ---------- IOC rendering (shared by article view, profiles and the lookup) -------
 function renderIocs(box, iocs, kev = {}) {
   const order = ["cve", "ipv4", "ipv6", "domain", "url", "sha256", "sha1", "md5", "email", "asn", "attack"];
   const allVals = [];
@@ -550,17 +532,41 @@ $("#btn-digest").addEventListener("click", async () => {
     h("pre", { class: "mono" }, md)));
 });
 
-// ---------- quick lookup ----------------------------------------------------------
+// ---------- lookup (top bar, or the ⌕ button on iPad and iPhone) ------------------
+// Paste one indicator or a whole report/email/log: every indicator with its lookup links.
+async function openLookup(text = "") {
+  const input = h("textarea", { class: "input mono", rows: 4, placeholder: "Paste an indicator, or a whole report, email or log…\ne.g. 185.220.101[.]4, hxxps://login-micros0ft[.]com/x, CVE-2024-3400" });
+  input.value = text;
+  const results = h("div", { class: "lookup-results" });
+  const note = h("span", { class: "muted small" });
+  async function run() {
+    const t = input.value.trim();
+    if (!t) return;
+    note.textContent = "Looking…";
+    try {
+      const data = await api("/api/extract", { method: "POST", body: { text: t } });
+      results.replaceChildren();
+      renderIocs(results, data.iocs, data.kev);
+      const n = Object.values(data.iocs).reduce((a, v) => a + v.length, 0);
+      note.textContent = n ? "" : "No indicators recognised.";
+    } catch (e) { note.textContent = e.message; }
+  }
+  input.addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey || !input.value.includes("\n"))) { e.preventDefault(); run(); } });
+  modal("Look up indicators", h("div", { class: "lookup" },
+    input,
+    h("div", { class: "row" }, h("button", { class: "btn primary small", onclick: run }, "Look up"), note,
+      h("span", { class: "spacer" }), h("span", { class: "muted small" }, "Defanged values are recognised. Nothing leaves this Mac until you click a link.")),
+    results));
+  if (text) run(); else setTimeout(() => input.focus(), 0);
+}
 $("#quick-lookup").addEventListener("submit", (e) => {
   e.preventDefault();
   const v = $("#quick-input").value.trim();
-  if (!v) return;
-  showTab("toolbox");
-  $("#tb-input").value = v;
   $("#quick-input").value = "";
   $("#quick-input").blur();
-  runExtract();
+  openLookup(v);
 });
+$("#btn-lookup").addEventListener("click", () => openLookup());
 
 // ---------- refresh / status / alerts ---------------------------------------------
 function setStatusBusy(busy) {
@@ -666,8 +672,8 @@ const SHORTCUTS = [
   ["S", "Star / unstar"], ["M", "Toggle read"], ["E", "Extract IOCs from the full article"],
   ["L", "Look up an indicator"], ["/", "Search stories"], ["U", "Unread only on / off"],
   ["P  /  N", "Sort by priority / newest"], ["R", "Fetch feeds now"], ["Shift + A", "Mark everything shown as read"],
-  ["1 – 4", "News / Trends / Toolbox / Admin"], ["T", "Light / dark theme"],
-  ["⌘ + Enter", "Toolbox: extract & look up"], ["Esc", "Close dialog or article, leave a text field"],
+  ["1 – 3", "News / Trends / Admin"], ["T", "Light / dark theme"],
+  ["Esc", "Close dialog or article, leave a text field"],
 ];
 function showHelp() {
   modal("Keyboard shortcuts", h("table", { class: "shortcuts" }, ...SHORTCUTS.map(([k, d]) => h("tr", {}, h("td", {}, h("span", { class: "kbd" }, k)), h("td", {}, d)))));
@@ -690,12 +696,11 @@ document.addEventListener("keydown", (e) => {
   const k = e.key;
   if (k === "1") return showTab("news");
   if (k === "2") return showTab("trends");
-  if (k === "3") return showTab("toolbox");
-  if (k === "4") return showTab("settings");
+  if (k === "3") return showTab("settings");
   if (k === "?") return showHelp();
   if (k === "r") return doRefresh();
   if (k === "t") return toggleTheme();
-  if (k === "l") { e.preventDefault(); return $("#quick-input").focus(); }
+  if (k === "l") { e.preventDefault(); return $("#quick-lookup").offsetParent ? $("#quick-input").focus() : openLookup(); }
   if (!newsVisible) return;
   if (k === "j" || k === "ArrowDown") { e.preventDefault(); select(Math.min(state.sel + 1, state.items.length - 1), { scroll: true }); }
   else if (k === "k" || k === "ArrowUp") { e.preventDefault(); select(Math.max(state.sel - 1, 0), { scroll: true }); }
@@ -709,63 +714,6 @@ document.addEventListener("keydown", (e) => {
   else if (k === "n") setSeg("sort", "newest");
   else if (k === "A" && e.shiftKey) $("#btn-markall").click();
 });
-
-// ---------- toolbox ---------------------------------------------------------------
-async function runExtract() {
-  const text = $("#tb-input").value;
-  const out = $("#tb-results");
-  if (!text.trim()) return;
-  const data = await api("/api/extract", { method: "POST", body: { text } });
-  out.replaceChildren();
-  renderIocs(out, data.iocs, data.kev);
-  const n = Object.values(data.iocs).reduce((a, v) => a + v.length, 0);
-  $("#tb-summary").textContent = n ? "" : "No indicators recognised.";
-}
-$("#tb-extract").addEventListener("click", runExtract);
-$("#tb-input").addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); runExtract(); } });
-$("#tb-defang").addEventListener("click", () => { $("#tb-input").value = defangText($("#tb-input").value); });
-$("#tb-refang").addEventListener("click", () => { $("#tb-input").value = refang($("#tb-input").value); });
-$("#tb-clear").addEventListener("click", () => { $("#tb-input").value = ""; $("#tb-results").replaceChildren(); $("#tb-summary").textContent = ""; $("#tb-input").focus(); });
-
-const UTILS = {
-  b64d: (s) => new TextDecoder().decode(Uint8Array.from(atob(s.replace(/\s+/g, "").replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0))),
-  b64e: (s) => btoa(String.fromCharCode(...new TextEncoder().encode(s))),
-  urld: (s) => decodeURIComponent(s.replace(/\+/g, " ")),
-  urle: (s) => encodeURIComponent(s),
-  hexd: (s) => new TextDecoder().decode(Uint8Array.from((s.replace(/[^0-9a-f]/gi, "").match(/../g) || []).map((b) => parseInt(b, 16)))),
-  ts: (s) => s.trim().split(/\n/).map((line) => {
-    const v = line.trim();
-    if (/^\d{9,13}$/.test(v)) { const ms = v.length > 10 ? Number(v) : Number(v) * 1000; return `${v} → ${new Date(ms).toISOString()}`; }
-    if (/^\d{17,18}$/.test(v)) { const ms = Number(BigInt(v) / 10000n - 11644473600000n); return `${v} (Windows FILETIME) → ${new Date(ms).toISOString()}`; }
-    const d = new Date(v);
-    return isNaN(d) ? `${v} → ?` : `${v} → ${Math.floor(d.getTime() / 1000)} (unix) · ${d.toISOString()}`;
-  }).join("\n"),
-  sha256: async (s) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)))].map((b) => b.toString(16).padStart(2, "0")).join(""),
-  json: (s) => JSON.stringify(JSON.parse(s), null, 2),
-  lines: (s) => [...new Set(s.split(/\r?\n/).map((l) => l.trim()).filter(Boolean))].sort().join("\n"),
-};
-$$("[data-util]").forEach((b) => b.addEventListener("click", async () => {
-  try { $("#ut-output").value = await UTILS[b.dataset.util]($("#ut-input").value); }
-  catch (e) { $("#ut-output").value = `Error: ${e.message}`; }
-}));
-$("#ut-copy").addEventListener("click", () => copy($("#ut-output").value));
-
-let toolCat = "";
-function allTools() {
-  return [...(state.settings?.custom_tools || []).map((t) => ({ ...t, cost: "mine" })), ...TOOLS];
-}
-function renderTools() {
-  const q = $("#td-search").value.trim().toLowerCase();
-  const tools = allTools();
-  const cats = [...new Set(tools.map((t) => t.c))];
-  $("#td-cats").replaceChildren(...["", ...cats].map((c) => h("button", { class: "chip" + (toolCat === c ? " active" : ""), onclick: () => { toolCat = c; renderTools(); } }, c || `All · ${tools.length}`)));
-  const list = tools.filter((t) => (!toolCat || t.c === toolCat) && (!q || `${t.n} ${t.d} ${t.c}`.toLowerCase().includes(q)));
-  $("#td-grid").replaceChildren(...list.map((t) => h("a", { class: "tool", href: t.u, target: "_blank", rel: "noopener noreferrer" },
-    h("div", { class: "tn" }, t.n, h("span", { class: "arr" }, "↗"), h("span", { class: `cost ${t.cost}` }, t.cost)),
-    h("div", { class: "td" }, t.d),
-    h("div", { class: "tc" }, t.c))));
-}
-$("#td-search").addEventListener("input", renderTools);
 
 // ---------- admin ----------------------------------------------------------------------
 async function loadSettingsData() {
@@ -790,7 +738,6 @@ function applySettings({ initial = false } = {}) {
     $("#group").checked = state.group;
     segPaint.days(); segPaint.sort();
   }
-  renderTools();
 }
 
 async function saveSetting(patch, { reload = false, quiet = false } = {}) {
@@ -921,7 +868,7 @@ function renderLookups() {
   const st = state.settings;
   $("#f-ioc").replaceChildren(
     fToggle("strict_article_domains", "Only defanged domains & URLs from articles",
-      "On: “Extract IOCs” only takes domains/URLs written as evil[.]com or hxxp://, which keeps news noise out. Off: every domain on the page (more noise). The Toolbox always takes everything."),
+      "On: “Extract IOCs” only takes domains/URLs written as evil[.]com or hxxp://, which keeps news noise out. Off: every domain on the page (more noise). The lookup (L) always takes everything you paste."),
   );
   $("#lk-builtin").replaceChildren(...builtinServices().map((svc) => {
     const on = !st.disabled_lookups.includes(svc.name);
@@ -948,15 +895,6 @@ function renderLookups() {
       toast(`Removed ${c.name}`); renderLookups();
     } }, "Remove"))));
   if (!st.custom_lookups.length) $("#lk-custom").append(h("p", { class: "muted small" }, "None yet."));
-  $("#tool-custom").replaceChildren(...st.custom_tools.map((t, i) => h("div", { class: "custom-row" },
-    h("span", { class: "cn" }, t.n),
-    h("span", { class: "muted small" }, t.c),
-    h("span", { class: "cu" }, t.u),
-    h("button", { class: "btn small ghost danger", onclick: async () => {
-      await saveSetting({ custom_tools: st.custom_tools.filter((_, j) => j !== i) }, { quiet: true });
-      toast(`Removed ${t.n}`); renderLookups();
-    } }, "Remove"))));
-  if (!st.custom_tools.length) $("#tool-custom").append(h("p", { class: "muted small" }, "None yet."));
 }
 
 $("#lk-add").addEventListener("submit", async (e) => {
@@ -967,13 +905,6 @@ $("#lk-add").addEventListener("submit", async (e) => {
   const item = { name: f.name.value.trim(), url: f.url.value.trim(), types };
   if (await saveSetting({ custom_lookups: [...state.settings.custom_lookups, item] }, { quiet: true })) {
     toast(`Added ${item.name}`); f.reset(); renderLookups();
-  }
-});
-$("#tool-add").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const item = Object.fromEntries(new FormData(e.target));
-  if (await saveSetting({ custom_tools: [...state.settings.custom_tools, item] }, { quiet: true })) {
-    toast(`Added ${item.n} to the Toolbox`); e.target.reset(); e.target.c.value = "My tools"; renderLookups();
   }
 });
 
@@ -1209,7 +1140,7 @@ try {
   state.settings = r.settings;
   state.lookupTypes = r.lookup_types;
   applySettings({ initial: true });
-} catch { renderTools(); }
+} catch { /* settings unavailable: defaults stay */ }
 await loadMeta();
 await loadArticles({ keepSelection: false });
 await pollStatus();

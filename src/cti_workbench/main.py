@@ -370,7 +370,7 @@ def create_app(db_path: Path | str = DEFAULT_DB, background: bool = True, refres
         kev = fetcher.kev_info(db, found.get("cve", []))
         return {"iocs": found, "kev": kev, "error": error, "chars": len(text)}
 
-    # --- toolbox --------------------------------------------------------------
+    # --- indicator lookup ---------------------------------------------------
 
     @app.post("/api/extract")
     def extract(body: dict = Body(...)):
@@ -723,7 +723,7 @@ def create_app(db_path: Path | str = DEFAULT_DB, background: bool = True, refres
 
     @app.post("/api/settings/reset")
     def reset_settings(body: dict = Body(default={})):
-        keys = body.get("keys") or [k for k in SETTING_DEFAULTS if k not in ("custom_lookups", "custom_tools", "disabled_lookups")]
+        keys = body.get("keys") or [k for k in SETTING_DEFAULTS if k not in ("custom_lookups", "disabled_lookups")]
         return {"settings": update_settings(db, {k: SETTING_DEFAULTS[k] for k in keys if k in SETTING_DEFAULTS})}
 
     @app.get("/api/admin/stats")
@@ -842,7 +842,7 @@ def create_app(db_path: Path | str = DEFAULT_DB, background: bool = True, refres
 
 
 def run() -> None:
-    parser = argparse.ArgumentParser(description="Personal CTI workbench (news reader + toolbox)")
+    parser = argparse.ArgumentParser(description="Personal CTI workbench (news monitoring + trends)")
     parser.add_argument("--port", type=int, default=int(os.environ.get("CTIWB_PORT", 8765)))
     parser.add_argument("--db", default=str(DEFAULT_DB), help="SQLite file (default: data/workbench.db)")
     parser.add_argument("--refresh-minutes", type=int, default=os.environ.get("CTIWB_REFRESH"),

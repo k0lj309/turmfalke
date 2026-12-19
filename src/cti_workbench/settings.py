@@ -38,7 +38,6 @@ DEFAULTS: dict[str, Any] = {
     # lookups & tools
     "disabled_lookups": [],       # service names hidden everywhere, e.g. ["Spur"]
     "custom_lookups": [],         # [{"name", "url", "types": [...]}]
-    "custom_tools": [],           # [{"n", "u", "d", "c"}]
 }
 
 
@@ -73,21 +72,6 @@ def _custom_lookups(v: Any) -> list[dict]:
     return out
 
 
-def _custom_tools(v: Any) -> list[dict]:
-    out = []
-    for item in list(v or [])[:200]:
-        name = str(item.get("n", "")).strip()[:60]
-        if not name:
-            raise ValueError("each custom tool needs a name")
-        out.append({
-            "n": name,
-            "u": _url(item.get("u", "")),
-            "d": str(item.get("d", "")).strip()[:300],
-            "c": str(item.get("c", "") or "My tools").strip()[:40],
-        })
-    return out
-
-
 VALIDATORS = {
     "refresh_minutes": lambda v: _clamp(v, 5, 720),
     "retention_days": lambda v: _clamp(v, 7, 730),
@@ -109,7 +93,6 @@ VALIDATORS = {
     "ransom_countries": lambda v: sorted({str(c).strip().upper()[:2] for c in list(v or [])[:60] if re.fullmatch(r"[A-Za-z]{2}", str(c).strip())}),
     "disabled_lookups": lambda v: sorted({str(x)[:40] for x in list(v or [])[:200]}),
     "custom_lookups": _custom_lookups,
-    "custom_tools": _custom_tools,
 }
 
 
