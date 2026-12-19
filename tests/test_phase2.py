@@ -130,3 +130,29 @@ def test_backup_due_when_folder_is_empty(tmp_path):
     assert backup.due(db)
     backup.make_backup(db, {})
     assert not backup.due(db)
+
+
+def test_big4_actor_aliases():
+    from cti_workbench.entities import ENTITIES, MATCHER, _norm
+    owner = {}
+    for e in ENTITIES:  # every name belongs to exactly one entity
+        for t in e.terms:
+            assert owner.setdefault(_norm(t.rstrip("*")), e.id) == e.id, t
+    f = MATCHER.find
+    assert f("Forest Blizzard and UAC-0001 hit Ukraine") == {"apt28"}
+    assert f("The attack was linked to Midnight Blizzard") == {"apt29"}
+    assert f("Contagious Interview lures developers") == {"famous-chollima"}
+    assert f("Linen Typhoon and Violet Typhoon exploit servers") == {"linen-typhoon", "apt31"}
+    assert f("NoName057(16) DDoS attacks on German cities") == {"noname057-16"}
+    assert f("Pioneer Kitten sells access") == {"fox-kitten"}
+    # old Microsoft element names count only in capitals; everyday words don't map
+    assert f("ZINC targets researchers") == {"lazarus-group"}
+    assert f("zinc and copper prices") == set()
+    assert f("The Iridium satellite network") == set()
+    assert f("MERCURY used Log4j") == {"muddywater"}
+    assert f("I soon noticed the tick on my arm") == set()
+    assert f("Leaked i-Soon files") == {"i-soon"}
+    assert f("Tempest has just published a new victim : MERCURY DRUG CORPORATION") == set()
+    assert f("New victim: CURIUM PHARMA") == set()
+    assert f("CISA: ZINC targets researchers") == {"lazarus-group"}
+    assert f("BRONZE BUTLER (Tick) campaign") == {"tick"}

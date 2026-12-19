@@ -28,6 +28,7 @@ class Entity:
     rl_groups: list[str] = field(default_factory=list)  # ransomware.live group names
     skip_sources: list[str] = field(default_factory=list)  # don't count a vendor's own blog
     match_name: bool = True  # False when the bare name is an everyday word ("Play")
+    exact_case: frozenset[str] = frozenset()  # aliases that only count in exactly this spelling
 
     @property
     def terms(self) -> list[str]:
@@ -35,39 +36,87 @@ class Entity:
 
 
 # (name, aliases, origin, mitre)
+# Aliases come from the vendors' public naming: Microsoft (Blizzard/Typhoon/Sandstorm/Sleet,
+# old element names), CrowdStrike (Bear/Panda/Kitten/Chollima), Mandiant (APT/UNC), Unit 42
+# (Ursa/Taurus/Serpens/Pisces), Proofpoint (TA), Symantec, Secureworks,
+# Check Point, Trend Micro, Dragos, CERT-UA (UAC).
+# "=NAME": only this exact spelling counts. Used for names that are also ordinary words
+# (ZINC, MERCURY, IRIDIUM the satellite company, ...). CHROMIUM (Charcoal Typhoon) is left out: Chrome.
 ACTORS = [
-    ("APT28", ["Fancy Bear", "Sofacy", "Forest Blizzard", "STRONTIUM", "Sednit", "Pawn Storm"], "RU", "G0007"),
-    ("APT29", ["Cozy Bear", "Midnight Blizzard", "NOBELIUM", "The Dukes", "UNC2452"], "RU", "G0016"),
-    ("Sandworm", ["Sandworm Team", "Seashell Blizzard", "Voodoo Bear", "APT44", "IRIDIUM"], "RU", "G0034"),
-    ("Turla", ["Venomous Bear", "Secret Blizzard", "KRYPTON"], "RU", "G0010"),
-    ("Gamaredon", ["Primitive Bear", "Aqua Blizzard", "Shuckworm", "UAC-0010"], "RU", "G0047"),
-    ("Star Blizzard", ["COLDRIVER", "Callisto Group", "SEABORGIUM"], "RU", "G1033"),
-    ("Ember Bear", ["Cadet Blizzard", "DEV-0586"], "RU", "G1003"),
+    # ---- Russia ----
+    ("APT28", ["Fancy Bear", "Sofacy", "Forest Blizzard", "=STRONTIUM", "Sednit", "Pawn Storm", "Tsar Team", "BlueDelta",
+               "UAC-0028", "UAC-0001", "TA422", "ITG05", "Fighting Ursa", "GruesomeLarch", "Unit 26165"], "RU", "G0007"),
+    ("APT29", ["Cozy Bear", "Midnight Blizzard", "NOBELIUM", "The Dukes", "UNC2452", "CozyDuke", "Cloaked Ursa", "BlueBravo",
+               "Dark Halo", "StellarParticle"], "RU", "G0016"),
+    ("Sandworm", ["Sandworm Team", "Seashell Blizzard", "Voodoo Bear", "APT44", "=IRIDIUM", "=ELECTRUM", "Telebots",
+                  "Iron Viking", "UAC-0002", "FROZENBARENTS", "Unit 74455"], "RU", "G0034"),
+    ("Turla", ["Venomous Bear", "Secret Blizzard", "=KRYPTON", "Waterbug", "Uroburos", "Iron Hunter", "Pensive Ursa"], "RU", "G0010"),
+    ("Gamaredon", ["Primitive Bear", "Aqua Blizzard", "Shuckworm", "UAC-0010", "Trident Ursa", "=ACTINIUM", "BlueAlpha",
+                   "Iron Tilden"], "RU", "G0047"),
+    ("Star Blizzard", ["COLDRIVER", "Cold River", "Callisto Group", "=SEABORGIUM", "BlueCharlie", "TA446", "UNC4057"], "RU", "G1033"),
+    ("Ember Bear", ["Cadet Blizzard", "DEV-0586", "UNC2589", "UAC-0056", "Lorec53", "Bleeding Bear", "Saint Bear", "Unit 29155"], "RU", "G1003"),
+    ("Energetic Bear", ["=Dragonfly", "Berserk Bear", "Crouching Yeti", "Ghost Blizzard", "DYMALLOY", "Iron Liberty",
+                        "TEMP.Isotope", "TG-4192"], "RU", "G0035"),
     ("Void Blizzard", ["Laundry Bear"], "RU", ""),
-    ("APT41", ["Wicked Panda", "Brass Typhoon", "BARIUM", "Winnti Group"], "CN", "G0096"),
-    ("Volt Typhoon", ["Vanguard Panda", "BRONZE SILHOUETTE", "Insidious Taurus"], "CN", "G1017"),
-    ("Salt Typhoon", ["GhostEmperor", "Earth Estries", "FamousSparrow"], "CN", ""),
-    ("Flax Typhoon", ["Ethereal Panda"], "CN", ""),
-    ("Silk Typhoon", ["HAFNIUM"], "CN", "G0125"),
-    ("Mustang Panda", ["TA416", "RedDelta", "BRONZE PRESIDENT", "Earth Preta", "Twill Typhoon"], "CN", "G0129"),
+    ("NoName057(16)", ["NoName057", "NoName05716"], "RU", ""),
+    ("KillNet", ["Killnet"], "RU", ""),
+    # ---- China ----
+    ("APT41", ["Wicked Panda", "Brass Typhoon", "=BARIUM", "Winnti Group", "Winnti", "Earth Baku", "BRONZE ATLAS", "RedGolf"], "CN", "G0096"),
+    ("Volt Typhoon", ["Vanguard Panda", "BRONZE SILHOUETTE", "Insidious Taurus", "DEV-0391", "UNC3236", "VOLTZITE"], "CN", "G1017"),
+    ("Salt Typhoon", ["GhostEmperor", "Earth Estries", "FamousSparrow", "UNC2286", "RedMike", "Operator Panda"], "CN", ""),
+    ("Flax Typhoon", ["Ethereal Panda", "RedJuliett", "Storm-0919", "Integrity Technology Group"], "CN", ""),
+    ("Silk Typhoon", ["HAFNIUM", "Murky Panda"], "CN", "G0125"),
+    ("Linen Typhoon", ["APT27", "Emissary Panda", "LuckyMouse", "Iron Tiger", "BRONZE UNION", "Threat Group-3390", "TG-3390",
+                       "Budworm", "Iron Taurus"], "CN", "G0027"),
+    ("Charcoal Typhoon", ["Aquatic Panda", "ControlX", "RedHotel", "BRONZE UNIVERSITY"], "CN", ""),
+    ("Granite Typhoon", ["=GALLIUM", "Alloy Taurus"], "CN", "G0093"),
+    ("Mustang Panda", ["TA416", "RedDelta", "BRONZE PRESIDENT", "Earth Preta", "Twill Typhoon", "Stately Taurus",
+                       "Camaro Dragon", "HoneyMyte"], "CN", "G0129"),
     ("Evasive Panda", ["StormBamboo", "Storm Bamboo", "DaggerFly", "BRONZE HIGHLAND"], "CN", ""),
-    ("APT40", ["Leviathan", "Gingham Typhoon", "TEMP.Periscope", "Kryptonite Panda"], "CN", "G0065"),
-    ("APT10", ["menuPass", "Stone Panda", "Cicada"], "CN", "G0045"),
-    ("APT31", ["Zirconium", "Judgment Panda", "Violet Typhoon"], "CN", ""),
-    ("Ke3chang", ["APT15", "Vixen Panda", "Nylon Typhoon"], "CN", "G0004"),
+    ("APT40", ["Leviathan", "Gingham Typhoon", "TEMP.Periscope", "TEMP.Jumper", "Kryptonite Panda", "BRONZE MOHAWK",
+               "=GADOLINIUM"], "CN", "G0065"),
+    ("APT10", ["menuPass", "Stone Panda", "=Cicada", "=POTASSIUM", "Red Apollo", "BRONZE RIVERSIDE", "Earth Kasha"], "CN", "G0045"),
+    ("APT31", ["Zirconium", "Judgment Panda", "Violet Typhoon", "BRONZE VINEWOOD", "TA412"], "CN", ""),
+    ("Ke3chang", ["APT15", "Vixen Panda", "Nylon Typhoon", "=NICKEL", "Playful Taurus"], "CN", "G0004"),
+    ("APT1", ["Comment Crew", "Comment Panda", "Unit 61398"], "CN", "G0006"),
+    ("APT3", ["Gothic Panda"], "CN", "G0022"),
+    ("Lotus Blossom", ["Billbug", "Spring Dragon", "Thrip", "Lotus Panda"], "CN", "G0030"),
+    ("Naikon", ["Override Panda"], "CN", "G0019"),
+    ("Tick", ["BRONZE BUTLER", "REDBALDKNIGHT", "Stalker Panda"], "CN", "G0060"),
+    ("i-Soon", ["=i-Soon", "=I-Soon", "=iSoon", "=I-SOON", "Anxun"], "CN", ""),
+    ("Vapor Panda", [], "CN", ""),  # CrowdStrike, Dec 2026 (ARTEX campaign); add aliases once others name it
     ("UNC3886", [], "CN", ""),
     ("UNC5221", [], "CN", ""),
+    ("UNC4841", [], "CN", ""),
     ("Storm-0558", [], "CN", ""),
-    ("Lazarus Group", ["Lazarus", "HIDDEN COBRA", "Diamond Sleet", "Labyrinth Chollima"], "KP", "G0032"),
-    ("APT38", ["BlueNoroff", "Sapphire Sleet", "Stardust Chollima"], "KP", "G0082"),
-    ("Kimsuky", ["Velvet Chollima", "Emerald Sleet", "THALLIUM", "APT43"], "KP", "G0094"),
-    ("APT37", ["ScarCruft", "InkySquid", "Ricochet Chollima"], "KP", "G0067"),
-    ("Andariel", ["Onyx Sleet", "Silent Chollima", "Stonefly"], "KP", "G0138"),
-    ("APT33", ["Peach Sandstorm", "Elfin", "HOLMIUM", "Refined Kitten"], "IR", "G0064"),
-    ("OilRig", ["APT34", "Helix Kitten", "Hazel Sandstorm", "EUROPIUM"], "IR", "G0049"),
-    ("Charming Kitten", ["APT35", "Mint Sandstorm", "PHOSPHORUS", "Magic Hound", "TA453", "APT42"], "IR", "G0059"),
-    ("MuddyWater", ["Mango Sandstorm", "Static Kitten", "Seedworm", "TEMP.Zagros"], "IR", "G0069"),
-    ("CyberAv3ngers", [], "IR", ""),
+    # ---- North Korea ----
+    ("Lazarus Group", ["Lazarus", "HIDDEN COBRA", "Diamond Sleet", "Labyrinth Chollima", "=ZINC", "Guardians of Peace",
+                       "NICKEL ACADEMY", "TEMP.Hermit"], "KP", "G0032"),
+    ("APT38", ["BlueNoroff", "Sapphire Sleet", "Stardust Chollima", "=COPERNICIUM", "TA444", "BeagleBoyz", "Alluring Pisces"], "KP", "G0082"),
+    ("TraderTraitor", ["Jade Sleet", "UNC4899", "Slow Pisces"], "KP", ""),
+    ("Kimsuky", ["Velvet Chollima", "Emerald Sleet", "THALLIUM", "APT43", "Black Banshee", "TA427", "=Springtail",
+                 "Sparkling Pisces"], "KP", "G0094"),
+    ("APT37", ["ScarCruft", "InkySquid", "Ricochet Chollima", "Group123", "Red Eyes"], "KP", "G0067"),
+    ("Andariel", ["Onyx Sleet", "Silent Chollima", "Stonefly", "=PLUTONIUM", "APT45", "Jumpy Pisces"], "KP", "G0138"),
+    ("Famous Chollima", ["Contagious Interview", "Wagemole", "PurpleBravo", "Jasper Sleet", "UNC5267", "DeceptiveDevelopment"], "KP", ""),
+    ("Moonstone Sleet", ["Storm-1789"], "KP", ""),
+    ("Citrine Sleet", ["UNC4736"], "KP", ""),
+    ("Konni", ["Opal Sleet", "=OSMIUM"], "KP", ""),
+    # ---- Iran ----
+    ("APT33", ["Peach Sandstorm", "Elfin", "HOLMIUM", "Refined Kitten", "MAGNALLIUM", "Curious Serpens"], "IR", "G0064"),
+    ("OilRig", ["APT34", "Helix Kitten", "Hazel Sandstorm", "EUROPIUM", "Crambus", "COBALT GYPSY", "Earth Simnavaz"], "IR", "G0049"),
+    ("Charming Kitten", ["APT35", "Mint Sandstorm", "PHOSPHORUS", "Magic Hound", "TA453", "APT42", "=Newscaster",
+                         "COBALT ILLUSION", "ITG18", "Yellow Garuda", "Educated Manticore", "GreenCharlie"], "IR", "G0059"),
+    ("MuddyWater", ["Mango Sandstorm", "Static Kitten", "Seedworm", "TEMP.Zagros", "=MERCURY", "Boggy Serpens", "Earth Vetala",
+                    "TA450", "COBALT ULSTER"], "IR", "G0069"),
+    ("Fox Kitten", ["Pioneer Kitten", "UNC757", "Parisite", "Lemon Sandstorm", "=RUBIDIUM", "Br0k3r"], "IR", "G0117"),
+    ("Agrius", ["Pink Sandstorm", "=AMERICIUM", "BlackShadow", "Agonizing Serpens"], "IR", ""),
+    ("Imperial Kitten", ["Tortoiseshell", "Crimson Sandstorm", "=CURIUM", "TA456", "Yellow Liderc"], "IR", ""),
+    ("Cotton Sandstorm", ["Emennet Pasargad", "Aria Sepehr Ayandehsazan", "Haywire Kitten", "=NEPTUNIUM"], "IR", ""),
+    ("Void Manticore", ["Banished Kitten", "Storm-0842", "Homeland Justice", "Handala Hack", "Handala Hack Team"], "IR", ""),
+    ("APT39", ["Chafer", "Remix Kitten", "ITG07"], "IR", "G0087"),
+    ("CyberAv3ngers", ["Cyber Av3ngers", "Cyber Avengers", "Storm-0784"], "IR", ""),
+    # ---- others ----
     ("APT32", ["OceanLotus", "Canvas Cyclone", "BISMUTH"], "VN", "G0050"),
     ("Transparent Tribe", ["APT36", "Mythic Leopard"], "PK", ""),
     ("SideWinder", ["Rattlesnake"], "IN", ""),
@@ -199,8 +248,9 @@ PRODUCTS = [
     ("Commvault", [], []),
 ]
 
-# Group names that are everyday words: only their aliases ("Play ransomware") match.
-AMBIGUOUS = {"Play", "Medusa", "Royal", "Conti", "Fog", "Lynx", "Cactus", "Everest", "Embargo", "Nitrogen", "Interlock", "Warlock"}
+# Names that are everyday words: only their aliases ("Play ransomware") match.
+AMBIGUOUS = {"Play", "Medusa", "Royal", "Conti", "Fog", "Lynx", "Cactus", "Everest", "Embargo", "Nitrogen", "Interlock", "Warlock",
+             "Tick", "i-Soon"}
 
 TYPE_LABELS = {"actor": "Threat actors", "malware": "Malware & tools", "ransomware": "Ransomware groups", "product": "Vendors & products"}
 
@@ -216,7 +266,9 @@ def _norm(s: str) -> str:
 def build() -> list[Entity]:
     out: list[Entity] = []
     for name, aliases, origin, mitre in ACTORS:
-        out.append(Entity(slug(name), name, "actor", aliases, origin, mitre))
+        clean = [a.removeprefix("=") for a in aliases]
+        exact = frozenset(a[1:] for a in aliases if a.startswith("="))
+        out.append(Entity(slug(name), name, "actor", clean, origin, mitre, match_name=name not in AMBIGUOUS, exact_case=exact))
     for name, aliases in MALWARE:
         out.append(Entity(slug(name), name, "malware", aliases))
     for name, aliases, rl in RANSOMWARE:
@@ -226,6 +278,10 @@ def build() -> list[Entity]:
     return out
 
 
+_CAPS_AFTER = re.compile(r"[ \t]+[A-Z][A-Z0-9&.\-]+\b")
+_CAPS_BEFORE = re.compile(r"\b[A-Z][A-Z0-9&.\-]+[ \t]+$")
+
+
 class EntityMatcher:
     """One regex over every alias; maps each hit back to its entity."""
 
@@ -233,6 +289,7 @@ class EntityMatcher:
         self.entities = {e.id: e for e in entities}
         self.exact: dict[str, str] = {}
         self.prefixes: list[tuple[str, str]] = []
+        self.case: dict[str, set[str]] = {}  # normalized term -> the exact spellings that count
         parts = []
         for e in entities:
             for t in e.terms:
@@ -244,6 +301,8 @@ class EntityMatcher:
                     self.prefixes.append((_norm(t.rstrip("*")), e.id))
                 else:
                     self.exact[_norm(t)] = e.id
+                if t in e.exact_case:
+                    self.case.setdefault(_norm(t), set()).add(t)
         parts.sort(key=len, reverse=True)  # longest alternatives first
         # one shared word-start check instead of one per alias (same matches, much faster)
         ws = r"(?<![\w])"
@@ -257,6 +316,12 @@ class EntityMatcher:
         src = source.lower()
         for m in self.pattern.finditer(text):
             key = _norm(m.group(0))
+            spellings = self.case.get(key)
+            if spellings:
+                if m.group(0) not in spellings:
+                    continue  # "zinc" / "Iridium" in ordinary text, not ZINC / IRIDIUM the actor
+                if m.group(0).isupper() and (_CAPS_AFTER.match(text, m.end()) or _CAPS_BEFORE.search(text, 0, m.start())):
+                    continue  # part of an all-caps company name: "MERCURY DRUG CORP", "CURIUM PHARMA"
             eid = self.exact.get(key)
             if eid is None:
                 eid = next((i for p, i in self.prefixes if key.startswith(p)), None)
