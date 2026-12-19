@@ -946,14 +946,14 @@ async function renderPhone() {
     : `Connected as ${ts.dns || ts.ip}`;
   const steps = h("ol", { class: "steps" },
     h("li", {}, "Install ", h("strong", {}, "Tailscale"), " on your iPhone or iPad from the App Store and sign in with the same account as this Mac."),
-    h("li", {}, "Scan the QR code with the camera. It opens the workbench and signs you in. Do this once on each device."),
+    h("li", {}, "Scan the QR code with the camera. It opens Kestrel and signs you in. Do this once on each device."),
     h("li", {}, "In Safari tap ", h("strong", {}, "Share → Add to Home Screen"), ". The icon opens it like an app."));
   body.replaceChildren(
     h("div", { class: "card" },
       field("Allow phone access", tsState, h("label", { class: "switch" }, toggle, h("span"))),
       r.error ? h("p", { class: "login-error" }, r.error) : null,
       r.running ? h("div", { class: "phone-grid" },
-        r.qr ? h("img", { class: "qr", src: r.qr, alt: "QR code that opens and signs in to the workbench" }) : null,
+        r.qr ? h("img", { class: "qr", src: r.qr, alt: "QR code that opens and signs in to Kestrel" }) : null,
         h("div", {},
           h("div", { class: "eyebrow" }, "Address on your Tailscale network"),
           h("div", { class: "mono big" }, r.dns_url || r.url),
@@ -977,7 +977,7 @@ function renderDevices(body, r) {
   body.replaceChildren(
     h("div", { class: "card" },
       h("div", { class: "phone-grid" },
-        h("img", { class: "qr", src: r.qr, alt: "QR code that opens and signs in to the workbench" }),
+        h("img", { class: "qr", src: r.qr, alt: "QR code that opens and signs in to Kestrel" }),
         h("div", {},
           h("div", { class: "eyebrow" }, "Address"),
           h("div", { class: "mono big" }, r.url),
@@ -996,7 +996,7 @@ function renderDevices(body, r) {
         h("li", {}, "Install ", h("strong", {}, "Tailscale"), " on the device and sign in with your account."),
         h("li", {}, "Scan the QR code above (or open the sign-in link)."),
         h("li", {}, "On iPhone or iPad: in Safari tap ", h("strong", {}, "Share → Add to Home Screen"), ".")),
-      h("p", { class: "muted small" }, "Lost the token? On the server run: docker compose exec app cti-workbench --print-token --db /data/workbench.db")),
+      h("p", { class: "muted small" }, "Lost the token? On the server run: docker compose exec app kestrel --print-token --db /data/workbench.db")),
   );
 }
 

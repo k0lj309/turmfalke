@@ -49,7 +49,7 @@ def _bool(v: Any) -> bool:
 
 
 # Sent with every response. no-referrer: opening an article link never tells the site
-# your workbench address (e.g. the Tailscale name); frame-ancestors/X-Frame-Options:
+# your Kestrel address (e.g. the Tailscale name); frame-ancestors/X-Frame-Options:
 # no other site can show the app inside a frame.
 SECURITY_HEADERS = {
     "Content-Security-Policy": "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; "
@@ -141,7 +141,7 @@ def create_app(
         if task:
             task.cancel()
 
-    app = FastAPI(title="CTI Workbench", lifespan=lifespan, docs_url=None, redoc_url=None)
+    app = FastAPI(title="Kestrel", lifespan=lifespan, docs_url=None, redoc_url=None)
     app.state.db = db
     app.state.remote = remote.RemoteListener(app, port)
 
@@ -228,7 +228,7 @@ def create_app(
         if not _trusted(request) and remote.token_ok(db, request.cookies.get(remote.COOKIE)):
             start = f"/auth?token={remote.get_token(db)}"
         return JSONResponse({
-            "name": "CTI Workbench", "short_name": "CTI", "start_url": start, "scope": "/",
+            "name": "Kestrel", "short_name": "Kestrel", "start_url": start, "scope": "/",
             "display": "standalone", "background_color": "#141413", "theme_color": "#141413",
             "icons": [
                 {"src": "/static/icon-192.png", "sizes": "192x192", "type": "image/png"},
@@ -666,7 +666,7 @@ def create_app(
             {"name": r["name"], "color": r["color"], "priority": r["priority"], "terms": json.loads(r["terms"]), "enabled": bool(r["enabled"])}
             for r in db.query("SELECT * FROM keyword_lists ORDER BY position, id")
         ]
-        return {"app": "cti-workbench", "version": 1, "exported": fetcher.now_iso(), "settings": cfg(), "feeds": feeds,
+        return {"app": "kestrel", "version": 1, "exported": fetcher.now_iso(), "settings": cfg(), "feeds": feeds,
                 "keyword_lists": lists, "watches": watches.export(db)}
 
     @app.get("/api/settings")
@@ -827,7 +827,7 @@ def create_app(
     def admin_export():
         return JSONResponse(
             _export_config(),
-            headers={"Content-Disposition": f'attachment; filename="cti-workbench-config-{datetime.now():%Y-%m-%d}.json"'},
+            headers={"Content-Disposition": f'attachment; filename="kestrel-config-{datetime.now():%Y-%m-%d}.json"'},
         )
 
     @app.get("/api/backups")
@@ -845,8 +845,8 @@ def create_app(
 
     @app.post("/api/admin/import")
     def admin_import(body: dict = Body(...)):
-        if body.get("app") != "cti-workbench":
-            raise HTTPException(400, "This is not a CTI Workbench config export")
+        if body.get("app") not in ("kestrel", "cti-workbench"):
+            raise HTTPException(400, "This is not a Kestrel config export")
         replace_lists = bool(body.get("replace_keyword_lists"))
         added_feeds = updated_lists = added_lists = 0
         try:
@@ -924,7 +924,7 @@ def create_app(
 
 
 def run() -> None:
-    parser = argparse.ArgumentParser(description="Personal CTI workbench (news monitoring + trends)")
+    parser = argparse.ArgumentParser(description="Kestrel: personal threat-intel monitoring (news, trends, watches)")
     parser.add_argument("--port", type=int, default=int(os.environ.get("CTIWB_PORT", 8765)))
     parser.add_argument("--db", default=str(DEFAULT_DB), help="SQLite file (default: data/workbench.db)")
     parser.add_argument("--refresh-minutes", type=int, default=os.environ.get("CTIWB_REFRESH"),
@@ -944,7 +944,7 @@ def run() -> None:
     if args.print_token or args.new_token:
         db = Database(args.db)
         tok = remote.new_token(db) if args.new_token else remote.get_token(db)
-        print(f"Sign-in token: {tok}\nSign in at:    <your workbench address>/auth?token={tok}")
+        print(f"Sign-in token: {tok}\nSign in at:    <your Kestrel address>/auth?token={tok}")
         return
 
     import uvicorn
@@ -959,18 +959,18 @@ def run() -> None:
     if args.server:
         first_start = app.state.db.get_meta("remote_token") is None
         tok = remote.get_token(app.state.db)
-        print(f"CTI Workbench (server mode) listening on {host}:{args.port}", flush=True)
+        print(f"Kestrel (server mode) listening on {host}:{args.port}", flush=True)
         if first_start:  # print the token once only: container logs often end up in log collectors
-            print(f"First sign-in: open <your workbench address>/auth?token={tok}", flush=True)
+            print(f"First sign-in: open <your Kestrel address>/auth?token={tok}", flush=True)
         else:
-            print("Sign-in token: run  docker compose exec app cti-workbench --print-token --db /data/workbench.db", flush=True)
+            print("Sign-in token: run  docker compose exec app kestrel --print-token --db /data/workbench.db", flush=True)
         print("More devices: Admin > Devices & sign-in shows a QR code.", flush=True)
         uvicorn.run(app, host=host, port=args.port, log_level="warning", proxy_headers=True, forwarded_allow_ips="127.0.0.1")
         return
     url = f"http://127.0.0.1:{args.port}/"
     if not args.no_browser:
         threading.Timer(1.2, lambda: webbrowser.open(url)).start()
-    print(f"CTI Workbench running at {url}  (Ctrl+C to stop)")
+    print(f"Kestrel running at {url}  (Ctrl+C to stop)")
     uvicorn.run(app, host=host, port=args.port, log_level="warning")
 
 

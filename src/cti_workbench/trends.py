@@ -51,8 +51,9 @@ def trends(db: Database, index: EntityIndex, kev: set[str], days: int = 7, top: 
     now = datetime.now(timezone.utc)
     start = now - timedelta(days=days)
     prev_start = start - timedelta(days=days)
-    spark_days = max(days, 14)
-    spark_start = (now - timedelta(days=spark_days - 1)).date()
+    # one value per calendar day of the period (the first day is partial), so every counted story shows up
+    spark_days = days + 1
+    spark_start = start.date()
     arts = _articles(db, min(prev_start, datetime.combine(spark_start, datetime.min.time(), timezone.utc)))
 
     # (key, source) -> articles, per period; capped per source when summed

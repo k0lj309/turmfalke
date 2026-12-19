@@ -16,17 +16,23 @@ export const countryName = (cc) => { try { return (cc && cc !== "??" && regionNa
 const ORIGIN = { crime: "Cybercrime" };
 const originLabel = (o) => (!o ? "" : ORIGIN[o] || countryName(o));
 
-function sparkline(values, w = 64, hgt = 24) {
+// one small bar per day: reads better than a line when daily counts are 0, 1 or 2
+function sparkline(values, w = 72, hgt = 22) {
   const max = Math.max(1, ...values);
-  const step = values.length > 1 ? w / (values.length - 1) : w;
-  const pts = values.map((v, i) => `${(i * step).toFixed(1)},${(hgt - 2 - (v / max) * (hgt - 4)).toFixed(1)}`).join(" ");
-  return svg("svg", { class: "spark", viewBox: `0 0 ${w} ${hgt}`, width: w, height: hgt, preserveAspectRatio: "none", "aria-hidden": "true" },
-    svg("polyline", { points: `0,${hgt} ${pts} ${w},${hgt}`, class: "spark-fill" }),
-    svg("polyline", { points: pts, class: "spark-line" }));
+  const n = Math.max(1, values.length);
+  const bw = w / n, gap = n > 20 ? 0.6 : 1.5;
+  const g = svg("svg", { class: "spark", viewBox: `0 0 ${w} ${hgt}`, width: w, height: hgt, preserveAspectRatio: "none", "aria-hidden": "true" });
+  g.append(svg("rect", { x: 0, y: hgt - 1, width: w, height: 1, class: "sb zero" }));
+  values.forEach((v, i) => {
+    if (!v) return;
+    const bh = Math.max(4, (v / max) * hgt);
+    g.append(svg("rect", { x: (i * bw + gap / 2).toFixed(2), y: (hgt - bh).toFixed(2), width: Math.max(1.5, bw - gap).toFixed(2), height: bh.toFixed(2), class: "sb" }));
+  });
+  return g;
 }
 
 function deltaBadge(r) {
-  if (r.prev === null || r.prev === undefined) return h("span", { class: "delta flat", title: "Comparison needs more history" }, "·");
+  if (r.prev === null || r.prev === undefined) return h("span", { class: "delta none" });
   if (r.new) return h("span", { class: "delta new" }, "new");
   const d = r.count - r.prev;
   if (r.spiking) return h("span", { class: "delta up hot", title: `${r.prev} in the previous period` }, icon("arrow-up"), d);
@@ -103,17 +109,19 @@ export function initTrends(deps) {
       h("div", { class: "tcount" }, r.count),
       deltaBadge(r));
     const card = (title, items, onclick, empty) => h("section", { class: "card tcard" },
-      h("div", { class: "card-head" }, h("h2", {}, title)),
+      h("div", { class: "card-head" }, h("h2", {}, title), h("span", { class: "spacer" }),
+        items.length ? h("span", { class: "tcol-hint" }, "daily · total") : null),
       items.length ? h("ul", { class: "tlist" }, ...items.map((r) => row(r, () => onclick(r)))) : h("p", { class: "muted small" }, empty));
     box.replaceChildren(...[
       h("div", { class: "trend-bar" },
-        h("div", {}, h("div", { class: "eyebrow" }, d.comparable ? `Last ${st.days} days vs the ${st.days} before` : `Last ${st.days} days`),
-          h("div", { class: "muted small" }, `${d.articles} stories scanned for ${entityList.length || "~150"} known actors, malware, ransomware groups and vendors · counts at most ${d.per_source_cap} stories per source`),
-          d.comparable ? null : h("div", { class: "muted small" }, `Rising/new badges start on ${new Date(d.comparable_from).toLocaleDateString(undefined, { day: "numeric", month: "long" })}, once there are two full periods of history to compare.`)),
+        h("div", {}, h("div", { class: "eyebrow" }, `${d.comparable ? `Last ${st.days} days vs the ${st.days} before` : `Last ${st.days} days`} · ${d.articles} stories`),
+          h("div", { class: "muted small", title: `${entityList.length || "~170"} known actors, malware, ransomware groups and vendors, with their aliases. A name counts at most ${d.per_source_cap} stories per source, so one chatty source can't dominate.` },
+            `Stories naming each actor, malware family or vendor · at most ${d.per_source_cap} per source`,
+            d.comparable ? "" : ` · trend badges from ${new Date(d.comparable_from).toLocaleDateString(undefined, { day: "numeric", month: "short" })}`)),
         h("span", { class: "spacer" }), period),
       d.movers.length ? h("div", { class: "movers" }, h("span", { class: "eyebrow" }, "Spiking"),
         ...d.movers.map((m) => h("button", { class: "mover", onclick: () => openEntity(m.id) }, m.name, h("b", {}, m.prev, icon("arrow-right"), m.count)))) : null,
-      h("div", { class: "tgrid" },
+      h("div", { class: "tgrid masonry" + (d.comparable ? "" : " no-delta") },
         ...d.groups.map((g) => card(g.label, g.items, (r) => openEntity(r.id), "No mentions in this period.")),
         card("CVEs", d.cves, (r) => searchNews(r.id), "No CVEs mentioned.")),
     ].filter(Boolean));
@@ -298,29 +306,35 @@ export function initTrends(deps) {
   const kpi = (label, val, sub, cls = "") => h("div", { class: `kpi ${cls}` }, h("div", { class: "k-label" }, label), h("div", { class: "k-val" }, val), h("div", { class: "k-sub" }, sub));
 
   function stacked(weekly, groups) {
-    const w = 900, hgt = 180, n = weekly.length;
+    const w = 900, hgt = 200, n = weekly.length;
     const totals = weekly.map((x) => Object.values(x.counts).reduce((a, b) => a + b, 0));
     const max = Math.max(1, ...totals);
-    const bw = w / n;
-    const root = svg("svg", { class: "bars stacked", viewBox: `0 0 ${w} ${hgt + 22}`, preserveAspectRatio: "none", role: "img" });
+    const nice = max <= 4 ? Math.max(2, max + (max % 2)) : Math.ceil(max / (max > 40 ? 20 : 10)) * (max > 40 ? 20 : 10);
+    const bw = w / Math.max(1, n);
+    const root = svg("svg", { class: "bars stacked", viewBox: `0 0 ${w} ${hgt}`, preserveAspectRatio: "none", role: "img" });
+    [0.5, 1].forEach((f) => root.append(svg("rect", { x: 0, y: (hgt - f * hgt).toFixed(1), width: w, height: 1, class: "gridline" })));
     weekly.forEach((wk, i) => {
       let y = hgt;
+      const bar = svg("g", {});
       groups.forEach((g, gi) => {
         const v = wk.counts[g] || 0;
         if (!v) return;
-        const bh = (v / max) * hgt;
+        const bh = (v / nice) * hgt;
         y -= bh;
-        const r = svg("rect", { x: (i * bw + 2).toFixed(1), y: y.toFixed(1), width: Math.max(1, bw - 4).toFixed(1), height: bh.toFixed(1), fill: COLORS[gi % COLORS.length] });
-        r.append(svg("title", {}, document.createTextNode(`Week of ${wk.week}: ${g} ${v}`)));
-        root.append(r);
+        const r = svg("rect", { x: (i * bw + bw * 0.14).toFixed(1), y: y.toFixed(1), width: (bw * 0.72).toFixed(1), height: Math.max(0, bh - 1).toFixed(1), fill: COLORS[gi % COLORS.length] });
+        r.append(svg("title", {}, document.createTextNode(`Week of ${wk.week}: ${g} ${v} (total ${totals[i]})`)));
+        bar.append(r);
       });
-      if (n <= 27 || i % 2 === 0) {
-        const t = svg("text", { x: (i * bw + bw / 2).toFixed(1), y: hgt + 15, class: "axis", "text-anchor": "middle" });
-        t.textContent = new Date(wk.week).toLocaleDateString(undefined, { day: "numeric", month: "short" });
-        root.append(t);
-      }
+      root.append(bar);
     });
-    return root;
+    root.append(svg("rect", { x: 0, y: hgt - 1, width: w, height: 1, class: "baseline" }));
+    const every = Math.ceil(n / 8);
+    const fmt = (d) => new Date(d).toLocaleDateString(undefined, { day: "numeric", month: "short" });
+    return h("div", { class: "stack-wrap" },
+      h("div", { class: "stack-y" }, h("span", {}, nice), h("span", {}, Math.round(nice / 2)), h("span", {}, "0")),
+      h("div", { class: "stack-plot" }, root,
+        h("div", { class: "stack-x", style: `grid-template-columns: repeat(${n}, 1fr)` },
+          ...weekly.map((wk, i) => h("span", {}, (n - 1 - i) % every === 0 ? fmt(wk.week) : "")))));
   }
 
   paintMode();

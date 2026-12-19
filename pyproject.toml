@@ -1,7 +1,7 @@
 [project]
-name = "cti-workbench"
+name = "kestrel"
 version = "0.1.0"
-description = "Personal CTI workbench: keyword-filtered security news reader and analyst toolbox"
+description = "Kestrel: personal threat-intel monitoring with news, trends and watches from public sources"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
@@ -13,7 +13,8 @@ dependencies = [
 ]
 
 [project.scripts]
-cti-workbench = "cti_workbench.main:run"
+kestrel = "cti_workbench.main:run"
+cti-workbench = "cti_workbench.main:run"  # old name, kept so existing setups keep working
 
 [dependency-groups]
 dev = ["pytest>=8.3"]

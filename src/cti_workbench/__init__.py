@@ -1,1 +1,1 @@
-"""Personal CTI workbench."""
+"""Kestrel: personal threat-intel monitoring."""
