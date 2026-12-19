@@ -911,6 +911,7 @@ $("#lk-add").addEventListener("submit", async (e) => {
 async function renderPhone() {
   const body = $("#phone-body");
   const r = await api("/api/remote");
+  if (r.mode === "server") return renderDevices(body, r);
   const ts = r.tailscale;
   const toggle = h("input", { type: "checkbox" });
   toggle.checked = r.enabled;
@@ -948,6 +949,34 @@ async function renderPhone() {
           } }, "Sign out all devices (new token)"))) : null),
     h("div", { class: "card" }, h("h2", {}, "Set up your iPhone or iPad"), steps,
       h("p", { class: "muted small" }, "Desktop alerts stay on the Mac. Every device shows the same data as the Mac, and the app must be running on the Mac for them to load. On iPad the layout adapts to portrait, landscape and Split View, and keyboard shortcuts work with a hardware keyboard.")),
+  );
+}
+
+// Server (homelab) mode: sign in more devices, sign everyone out.
+function renderDevices(body, r) {
+  body.replaceChildren(
+    h("div", { class: "card" },
+      h("div", { class: "phone-grid" },
+        h("img", { class: "qr", src: r.qr, alt: "QR code that opens and signs in to the workbench" }),
+        h("div", {},
+          h("div", { class: "eyebrow" }, "Address"),
+          h("div", { class: "mono big" }, r.url),
+          h("div", { class: "eyebrow gap" }, "Access token"),
+          h("div", { class: "row" }, h("code", { class: "token" }, r.token),
+            h("button", { class: "btn small ghost", onclick: () => copy(r.token, "Token copied") }, icon("copy"), "Copy"),
+            h("button", { class: "btn small ghost", onclick: () => copy(r.signin_url, "Sign-in link copied") }, "Copy sign-in link")),
+          h("p", { class: "muted small" }, "Scan the QR code with another device to sign it in. Only devices in your Tailscale network can reach this address, and they still need this token once. Keep it private."),
+          h("button", { class: "btn small warn", onclick: async () => {
+            if (!confirm("Create a new token? Every device, including this one, will have to sign in again.")) return;
+            const n = await api("/api/remote/token", { method: "POST" });
+            location.href = `/auth?token=${encodeURIComponent(n.token)}`;  // keep this device signed in
+          } }, "Sign out all devices (new token)")))),
+    h("div", { class: "card" }, h("h2", {}, "Add a device"),
+      h("ol", { class: "steps" },
+        h("li", {}, "Install ", h("strong", {}, "Tailscale"), " on the device and sign in with your account."),
+        h("li", {}, "Scan the QR code above (or open the sign-in link)."),
+        h("li", {}, "On iPhone or iPad: in Safari tap ", h("strong", {}, "Share → Add to Home Screen"), ".")),
+      h("p", { class: "muted small" }, "Lost the token? On the server run: docker compose exec app cti-workbench --print-token --db /data/workbench.db")),
   );
 }
 
@@ -1139,6 +1168,13 @@ try {
   const r = await api("/api/settings");
   state.settings = r.settings;
   state.lookupTypes = r.lookup_types;
+  state.server = !!r.server;
+  if (state.server) {  // homelab/server mode: the "Phone access" section manages all devices
+    const nav = $('#admin-nav button[data-sec="phone"]');
+    nav.lastChild.textContent = "Devices & sign-in";
+    $('.admin-sec[data-sec="phone"] .sec-title h1').textContent = "Devices & sign-in";
+    $('.admin-sec[data-sec="phone"] .sec-title p').textContent = "Every device signs in once with the access token; this server is reachable only through your Tailscale network.";
+  }
   applySettings({ initial: true });
 } catch { /* settings unavailable: defaults stay */ }
 await loadMeta();

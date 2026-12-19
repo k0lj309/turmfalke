@@ -63,6 +63,44 @@ Devices that aren't signed in only see a sign-in page. **Sign out all devices** 
 
 Once a day while the app runs, the database and configuration are copied to `data/backups/`. The last 14 days are kept. To restore, quit the app, copy `workbench-DATE.db` over `data/workbench.db`, and start the app again. **Admin → Data & backup → Back up now** makes an extra copy.
 
+## Homelab (Docker + Tailscale)
+
+Run the workbench 24/7 on a homelab server instead of your Mac. It is reachable only through your Tailscale network, with HTTPS, at `https://cti.<your-tailnet>.ts.net`. No port is opened on your home network.
+
+Two containers (`compose.yaml`): a Tailscale container that puts the app on your tailnet and provides the HTTPS certificate, and the app, which lives inside the Tailscale container's network. In this **server mode** every device signs in once with the access token, including requests that look local.
+
+**One-time Tailscale setup** (admin console, login.tailscale.com):
+
+1. **DNS**: turn on **MagicDNS** and **HTTPS Certificates**.
+2. **Settings → Keys**: generate an **auth key** (reusable off; pre-approved on if you use device approval).
+
+**On the server:**
+
+```bash
+# 1. copy the project to the server (no .venv, no data)
+rsync -a --exclude .venv --exclude data --exclude .git ./ server:~/cti-workbench/
+ssh server
+cd ~/cti-workbench
+mkdir -p data                        # owned by your user (see PUID/PGID in .env)
+cp .env.example .env                 # paste the auth key into TS_AUTHKEY, set TZ, PUID/PGID (`id`)
+
+# 2. start
+docker compose up -d --build
+docker compose logs app              # shows the one-time sign-in link: /auth?token=...
+```
+
+Open `https://cti.<your-tailnet>.ts.net/auth?token=…` on your Mac (the first HTTPS request can take a few seconds while the certificate is issued). Then **Admin → Devices & sign-in** shows a QR code for your iPhone and iPad. In the Tailscale admin console you can disable **key expiry** for the `cti` machine so it never drops off the tailnet. `TS_AUTHKEY` is only needed for the first start.
+
+**Move your data from the Mac:** in the Mac app, **Admin → Data & backup → Back up now**, then copy the newest `data/backups/workbench-DATE.db` to the server as `~/cti-workbench/data/workbench.db` *before* the first `docker compose up` (or stop the app container while you copy). Keyword lists, read/starred, notes, settings and the ransomware history all come along. Afterwards, stop the Mac app so only one copy fetches feeds.
+
+**Day to day:**
+
+- Update: copy the new project files, then `docker compose up -d --build`.
+- Backups: the app writes one per day to `data/backups/` (14 kept). Include `data/` in your homelab backup.
+- Lost the token: `docker compose exec app cti-workbench --print-token --db /data/workbench.db`.
+- Sign out every device: **Admin → Devices & sign-in → Sign out all devices**, or `docker compose exec app cti-workbench --new-token --db /data/workbench.db`.
+- Optional: `CTIWB_ALLOWED_HOSTS=cti.<your-tailnet>.ts.net` (app environment) rejects requests for any other host name.
+
 ## Keyword syntax
 
 - One term per line. Matching ignores case and only matches whole words, so `SAP` does not match "asap".

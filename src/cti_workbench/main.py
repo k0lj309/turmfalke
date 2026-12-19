@@ -48,7 +48,17 @@ def _bool(v: Any) -> bool:
     return str(v).lower() in ("1", "true", "yes", "on")
 
 
-def create_app(db_path: Path | str = DEFAULT_DB, background: bool = True, refresh_minutes: int | None = None, port: int = 8765) -> FastAPI:
+def create_app(
+    db_path: Path | str = DEFAULT_DB,
+    background: bool = True,
+    refresh_minutes: int | None = None,
+    port: int = 8765,
+    server: bool = False,
+    allowed_hosts: list[str] | None = None,
+) -> FastAPI:
+    """server=True: homelab/server mode. Every client must sign in (no device is trusted by
+    its address: behind a reverse proxy everything looks like 127.0.0.1), the Mac-only
+    Tailscale listener is off, and allowed_hosts (if given) limits the Host header."""
     db = Database(db_path)
     index = trends.EntityIndex()
     if refresh_minutes is not None:
@@ -108,7 +118,7 @@ def create_app(db_path: Path | str = DEFAULT_DB, background: bool = True, refres
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         task = asyncio.create_task(loop()) if background else None
-        if background:
+        if background and not server:
             await sync_remote()
         yield
         await app.state.remote.stop()
@@ -122,7 +132,18 @@ def create_app(db_path: Path | str = DEFAULT_DB, background: bool = True, refres
     def _is_local(request: Request) -> bool:
         return (request.client.host if request.client else "") in remote.LOCAL_HOSTS
 
-    def _allowed_hosts() -> set[str]:
+    def _trusted(request: Request) -> bool:
+        """Requests that need no sign-in: only on the Mac itself, never in server mode."""
+        return not server and _is_local(request)
+
+    def _signed_in(request: Request) -> bool:
+        return _trusted(request) or remote.token_ok(db, request.cookies.get(remote.COOKIE))
+
+    server_hosts = {h.strip().lower() for h in (allowed_hosts or []) if h.strip()}
+
+    def _allowed_hosts() -> set[str] | None:
+        if server:  # None = any host; sign-in protects the app (cookies never follow a rebinding)
+            return (server_hosts | {"127.0.0.1", "localhost", "testserver"}) if server_hosts and "*" not in server_hosts else None
         hosts = {"127.0.0.1", "localhost", "testserver"}
         listener = app.state.remote
         if listener.ip:
@@ -136,12 +157,14 @@ def create_app(db_path: Path | str = DEFAULT_DB, background: bool = True, refres
         #    Mac (localhost, or its Tailscale name/IP while phone access is on).
         host = (request.headers.get("host") or "").lower()
         host = host[1:].split("]")[0] if host.startswith("[") else host.rsplit(":", 1)[0] if host.count(":") == 1 else host
-        if host not in _allowed_hosts():
+        hosts = _allowed_hosts()
+        if hosts is not None and host not in hosts:
             return PlainTextResponse("Invalid host header", status_code=400)
-        # 2. Anything not from this Mac needs the phone-access token (once, then a cookie).
-        if not _is_local(request):
+        # 2. Anything not from this Mac (and everything in server mode) needs the
+        #    access token (once, then a cookie).
+        if not _trusted(request):
             path = request.url.path
-            public = path.startswith("/static/") or path in ("/auth", "/login", "/manifest.webmanifest")
+            public = path.startswith("/static/") or path in ("/auth", "/login", "/manifest.webmanifest", "/healthz")
             if not public and not remote.token_ok(db, request.cookies.get(remote.COOKIE)):
                 if path.startswith("/api/"):
                     return JSONResponse({"detail": "not signed in"}, status_code=401)
@@ -164,12 +187,18 @@ def create_app(db_path: Path | str = DEFAULT_DB, background: bool = True, refres
     def login_page():
         return FileResponse(STATIC / "login.html", headers={"Cache-Control": "no-cache"})
 
+    @app.get("/healthz", include_in_schema=False)
+    def healthz():
+        return {"ok": True}
+
     @app.get("/auth", include_in_schema=False)
-    def auth(token: str = ""):
+    async def auth(request: Request, token: str = ""):
         if not remote.token_ok(db, token.strip()):
+            await asyncio.sleep(1)  # slows down guessing (the token is 192 random bits anyway)
             return RedirectResponse("/login?error=1", status_code=303)
         resp = RedirectResponse("/", status_code=303)
-        resp.set_cookie(remote.COOKIE, token.strip(), max_age=400 * 86400, httponly=True, samesite="strict", path="/")
+        https = request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https"
+        resp.set_cookie(remote.COOKIE, token.strip(), max_age=400 * 86400, httponly=True, samesite="strict", path="/", secure=https)
         return resp
 
     @app.get("/manifest.webmanifest", include_in_schema=False)
@@ -177,7 +206,7 @@ def create_app(db_path: Path | str = DEFAULT_DB, background: bool = True, refres
         start = "/"
         # A Home Screen app on iPhone has its own cookie jar: give it a start URL
         # that signs it in once. Only handed out to an already signed-in phone.
-        if not _is_local(request) and remote.token_ok(db, request.cookies.get(remote.COOKIE)):
+        if not _trusted(request) and remote.token_ok(db, request.cookies.get(remote.COOKIE)):
             start = f"/auth?token={remote.get_token(db)}"
         return JSONResponse({
             "name": "CTI Workbench", "short_name": "CTI", "start_url": start, "scope": "/",
@@ -614,7 +643,7 @@ def create_app(db_path: Path | str = DEFAULT_DB, background: bool = True, refres
 
     @app.get("/api/settings")
     def read_settings():
-        return {"settings": cfg(), "defaults": SETTING_DEFAULTS, "lookup_types": LOOKUP_TYPES}
+        return {"settings": cfg(), "defaults": SETTING_DEFAULTS, "lookup_types": LOOKUP_TYPES, "server": server}
 
     @app.patch("/api/settings")
     def patch_settings(body: dict = Body(...)):
@@ -630,10 +659,22 @@ def create_app(db_path: Path | str = DEFAULT_DB, background: bool = True, refres
     # --- phone access (Tailscale) -------------------------------------------------
 
     def _local_only(request: Request) -> None:
-        if not _is_local(request):
+        # Server mode: every request is already signed in (see guard), any device may manage sign-in.
+        if not server and not _is_local(request):
             raise HTTPException(403, "Only possible on the Mac itself")
 
+    def _base_url(request: Request) -> str:
+        proto = request.headers.get("x-forwarded-proto") or request.url.scheme
+        host = request.headers.get("x-forwarded-host") or request.headers.get("host") or request.url.netloc
+        return f"{proto}://{host}/"
+
     def _remote_state(request: Request) -> dict:
+        if server:
+            base = _base_url(request)
+            tok = remote.get_token(db)
+            signin = f"{base}auth?token={tok}"
+            return {"mode": "server", "enabled": True, "running": True, "error": None, "url": base,
+                    "token": tok, "signin_url": signin, "qr": remote.qr_data_uri(signin)}
         listener: remote.RemoteListener = app.state.remote
         ts = remote.tailscale_info()
         out = {
@@ -656,6 +697,8 @@ def create_app(db_path: Path | str = DEFAULT_DB, background: bool = True, refres
 
     @app.post("/api/remote")
     async def remote_toggle(request: Request, body: dict = Body(...)):
+        if server:
+            raise HTTPException(400, "In server mode access is always on; Tailscale runs in its own container")
         _local_only(request)
         update_settings(db, {"remote_access": bool(body.get("enabled"))})
         await sync_remote()
@@ -848,18 +891,48 @@ def run() -> None:
     parser.add_argument("--refresh-minutes", type=int, default=os.environ.get("CTIWB_REFRESH"),
                         help="override the refresh interval set on the Admin page")
     parser.add_argument("--no-browser", action="store_true", help="don't open the browser")
+    env_on = lambda name: os.environ.get(name, "").lower() in ("1", "true", "yes", "on")  # noqa: E731
+    parser.add_argument("--server", action="store_true", default=env_on("CTIWB_SERVER"),
+                        help="homelab/server mode: every device signs in (env CTIWB_SERVER=1)")
+    parser.add_argument("--host", default=os.environ.get("CTIWB_HOST"),
+                        help="address to listen on (default 127.0.0.1; in a container 0.0.0.0)")
+    parser.add_argument("--allowed-hosts", default=os.environ.get("CTIWB_ALLOWED_HOSTS", ""),
+                        help="server mode: comma-separated host names to accept (default: any)")
+    parser.add_argument("--print-token", action="store_true", help="print the sign-in token and exit")
+    parser.add_argument("--new-token", action="store_true", help="create a new sign-in token (signs out all devices) and exit")
     args = parser.parse_args()
+
+    if args.print_token or args.new_token:
+        db = Database(args.db)
+        tok = remote.new_token(db) if args.new_token else remote.get_token(db)
+        print(f"Sign-in token: {tok}\nSign in at:    <your workbench address>/auth?token={tok}")
+        return
 
     import uvicorn
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     logging.getLogger("httpx").setLevel(logging.WARNING)
-    app = create_app(args.db, refresh_minutes=int(args.refresh_minutes) if args.refresh_minutes else None, port=args.port)
+    host = args.host or "127.0.0.1"
+    app = create_app(
+        args.db, refresh_minutes=int(args.refresh_minutes) if args.refresh_minutes else None, port=args.port,
+        server=args.server, allowed_hosts=[h for h in args.allowed_hosts.split(",") if h.strip()],
+    )
+    if args.server:
+        first_start = app.state.db.get_meta("remote_token") is None
+        tok = remote.get_token(app.state.db)
+        print(f"CTI Workbench (server mode) listening on {host}:{args.port}", flush=True)
+        if first_start:  # print the token once only: container logs often end up in log collectors
+            print(f"First sign-in: open <your workbench address>/auth?token={tok}", flush=True)
+        else:
+            print("Sign-in token: run  docker compose exec app cti-workbench --print-token --db /data/workbench.db", flush=True)
+        print("More devices: Admin > Devices & sign-in shows a QR code.", flush=True)
+        uvicorn.run(app, host=host, port=args.port, log_level="warning", proxy_headers=True, forwarded_allow_ips="127.0.0.1")
+        return
     url = f"http://127.0.0.1:{args.port}/"
     if not args.no_browser:
         threading.Timer(1.2, lambda: webbrowser.open(url)).start()
     print(f"CTI Workbench running at {url}  (Ctrl+C to stop)")
-    uvicorn.run(app, host="127.0.0.1", port=args.port, log_level="warning")
+    uvicorn.run(app, host=host, port=args.port, log_level="warning")
 
 
 if __name__ == "__main__":
