@@ -1,0 +1,278 @@
+"""Fetching feeds, full article text, CISA KEV and EPSS."""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+import logging
+import re
+import shutil
+from datetime import datetime, timedelta, timezone
+from urllib.parse import urlparse
+
+import feedparser
+import httpx
+
+from .db import Database
+from .ioc import html_to_text
+
+log = logging.getLogger("cti_workbench")
+
+UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) cti-workbench/0.1 (personal RSS reader)"
+KEV_URL = "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
+EPSS_URL = "https://api.first.org/data/v1/epss"
+MAX_BYTES = 12 * 1024 * 1024
+SUMMARY_CHARS = 1500
+
+
+def now_iso() -> str:
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+
+
+def _entry_time(entry) -> datetime | None:
+    for key in ("published_parsed", "updated_parsed", "created_parsed"):
+        t = entry.get(key)
+        if t:
+            try:
+                return datetime(*t[:6], tzinfo=timezone.utc)  # feedparser gives UTC
+            except (TypeError, ValueError):
+                continue
+    return None
+
+
+def _clean_summary(entry) -> str:
+    raw = ""
+    if entry.get("summary"):
+        raw = entry["summary"]
+    elif entry.get("content"):
+        raw = entry["content"][0].get("value", "")
+    text = html_to_text(raw) if "<" in raw else raw
+    text = re.sub(r"\s+", " ", text).strip()
+    # Common feed boilerplate
+    text = re.sub(r"The post .{0,200} appeared first on .{0,80}\.?$", "", text).strip()
+    if len(text) > SUMMARY_CHARS:
+        text = text[:SUMMARY_CHARS].rsplit(" ", 1)[0] + " …"
+    return text
+
+
+def article_id(link: str, guid: str | None) -> str:
+    return hashlib.sha1((guid or link).encode("utf-8", "ignore")).hexdigest()[:20]
+
+
+def parse_feed(content: bytes, feed_id: int, max_age_days: int = 60) -> list[tuple]:
+    """Parse feed bytes into rows for the articles table."""
+    parsed = feedparser.parse(content)
+    fetched = now_iso()
+    cutoff = datetime.now(timezone.utc) - timedelta(days=max_age_days)
+    rows = []
+    for e in parsed.entries:
+        link = (e.get("link") or "").strip()
+        title = re.sub(r"\s+", " ", html_to_text(e.get("title") or "")).strip()
+        if not link or not title or urlparse(link).scheme not in ("http", "https"):
+            continue
+        ts = _entry_time(e) or datetime.now(timezone.utc)
+        if ts > datetime.now(timezone.utc) + timedelta(days=1):
+            ts = datetime.now(timezone.utc)  # some feeds put future dates
+        if ts < cutoff:
+            continue
+        rows.append(
+            (
+                article_id(link, e.get("id")),
+                feed_id,
+                title[:500],
+                link,
+                _clean_summary(e),
+                ts.replace(microsecond=0).isoformat(),
+                fetched,
+            )
+        )
+    return rows
+
+
+async def _get(client: httpx.AsyncClient, url: str, headers: dict | None = None) -> httpx.Response:
+    resp = await client.get(url, headers=headers or {}, follow_redirects=True)
+    if resp.status_code == 403 and shutil.which("curl"):
+        # Some CDNs (e.g. cisa.gov) block Python's TLS fingerprint but accept curl.
+        body = await _curl_get(url)
+        resp = httpx.Response(200, content=body, headers={"content-type": "text/html; charset=utf-8"}, request=resp.request)
+    if len(resp.content) > MAX_BYTES:
+        raise ValueError(f"response too large ({len(resp.content)} bytes)")
+    return resp
+
+
+async def _curl_get(url: str) -> bytes:
+    proc = await asyncio.create_subprocess_exec(
+        "curl", "-sSL", "--fail", "--compressed", "--max-time", "25",
+        "--max-filesize", str(MAX_BYTES), "--proto", "=http,https", "-A", UA, "--", url,
+        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+    )
+    out, err = await proc.communicate()
+    if proc.returncode != 0:
+        raise RuntimeError(f"HTTP 403 (curl fallback: {err.decode(errors='ignore').strip()[:150]})")
+    return out
+
+
+async def fetch_feed(db: Database, client: httpx.AsyncClient, feed, keep_days: int = 60) -> dict:
+    headers = {}
+    if feed["etag"]:
+        headers["If-None-Match"] = feed["etag"]
+    if feed["last_modified"]:
+        headers["If-Modified-Since"] = feed["last_modified"]
+    new = 0
+    status, error = "ok", None
+    etag, lastmod = feed["etag"], feed["last_modified"]
+    try:
+        resp = await _get(client, feed["url"], headers)
+        if resp.status_code == 304:
+            status = "not modified"
+        elif resp.status_code >= 400:
+            status, error = "error", f"HTTP {resp.status_code}"
+        else:
+            rows = await asyncio.to_thread(parse_feed, resp.content, feed["id"], keep_days)
+            if not rows and b"<" not in resp.content[:200]:
+                status, error = "error", "not a feed"
+            with db.tx() as c:
+                before = c.total_changes
+                c.executemany(
+                    "INSERT OR IGNORE INTO articles(id, feed_id, title, link, summary, published, fetched) "
+                    "VALUES(?,?,?,?,?,?,?)",
+                    rows,
+                )
+                new = c.total_changes - before
+            etag = resp.headers.get("etag")
+            lastmod = resp.headers.get("last-modified")
+    except Exception as exc:  # network errors, parse errors
+        status, error = "error", f"{type(exc).__name__}: {exc}"[:300]
+    with db.tx() as c:
+        c.execute(
+            "UPDATE feeds SET last_fetch=?, last_status=?, last_error=?, etag=?, last_modified=? WHERE id=?",
+            (now_iso(), status, error, etag, lastmod, feed["id"]),
+        )
+    return {"feed": feed["name"], "status": status, "new": new, "error": error}
+
+
+async def refresh_all(db: Database, only_feed: int | None = None, keep_days: int = 60) -> dict:
+    feeds = db.query(
+        "SELECT * FROM feeds WHERE enabled = 1" + (" AND id = ?" if only_feed else ""),
+        (only_feed,) if only_feed else (),
+    )
+    sem = asyncio.Semaphore(8)
+    async with httpx.AsyncClient(timeout=25, headers={"User-Agent": UA}) as client:
+
+        async def one(f):
+            async with sem:
+                return await fetch_feed(db, client, f, keep_days)
+
+        results = await asyncio.gather(*(one(f) for f in feeds))
+        await refresh_kev(db, client)
+    prune(db, keep_days)
+    db.set_meta("last_refresh", now_iso())
+    total_new = sum(r["new"] for r in results)
+    log.info("refresh: %d feeds, %d new articles", len(results), total_new)
+    return {"feeds": len(results), "new": total_new, "errors": [r for r in results if r["status"] == "error"]}
+
+
+def prune(db: Database, keep_days: int = 60) -> None:
+    cutoff = (datetime.now(timezone.utc) - timedelta(days=keep_days)).isoformat()
+    with db.tx() as c:
+        c.execute("DELETE FROM articles WHERE published < ? AND starred = 0 AND note = ''", (cutoff,))
+
+
+async def refresh_kev(db: Database, client: httpx.AsyncClient, max_age_hours: int = 12) -> None:
+    last = db.get_meta("kev_fetched")
+    if last and datetime.fromisoformat(last) > datetime.now(timezone.utc) - timedelta(hours=max_age_hours):
+        return
+    try:
+        resp = await _get(client, KEV_URL)
+        resp.raise_for_status()
+        data = resp.json()
+    except Exception as exc:
+        log.warning("KEV download failed: %s", exc)
+        return
+    rows = [
+        (
+            v.get("cveID", "").upper(),
+            v.get("vendorProject"),
+            v.get("product"),
+            v.get("vulnerabilityName"),
+            v.get("dateAdded"),
+            v.get("dueDate"),
+            v.get("knownRansomwareCampaignUse"),
+        )
+        for v in data.get("vulnerabilities", [])
+        if v.get("cveID")
+    ]
+    with db.tx() as c:
+        c.execute("DELETE FROM kev")
+        c.executemany("INSERT OR REPLACE INTO kev VALUES(?,?,?,?,?,?,?)", rows)
+    db.set_meta("kev_fetched", now_iso())
+    db.set_meta("kev_count", str(len(rows)))
+
+
+async def epss_for(db: Database, cves: list[str]) -> dict[str, dict]:
+    """EPSS scores, cached for a day."""
+    cves = sorted({c.upper() for c in cves})[:100]
+    out: dict[str, dict] = {}
+    if not cves:
+        return out
+    day_ago = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()
+    marks = ",".join("?" * len(cves))
+    for r in db.query(f"SELECT * FROM epss WHERE cve IN ({marks}) AND fetched > ?", (*cves, day_ago)):
+        out[r["cve"]] = {"score": r["score"], "percentile": r["percentile"]}
+    missing = [c for c in cves if c not in out]
+    if missing:
+        try:
+            async with httpx.AsyncClient(timeout=15, headers={"User-Agent": UA}) as client:
+                resp = await client.get(EPSS_URL, params={"cve": ",".join(missing)})
+                resp.raise_for_status()
+                data = resp.json().get("data", [])
+        except Exception as exc:
+            log.warning("EPSS lookup failed: %s", exc)
+            data = []
+        rows = []
+        for d in data:
+            c = d["cve"].upper()
+            out[c] = {"score": float(d["epss"]), "percentile": float(d["percentile"])}
+            rows.append((c, out[c]["score"], out[c]["percentile"], now_iso()))
+        if rows:
+            with db.tx() as c:
+                c.executemany("INSERT OR REPLACE INTO epss VALUES(?,?,?,?)", rows)
+    return out
+
+
+async def fetch_article_text(url: str) -> str:
+    if urlparse(url).scheme not in ("http", "https"):
+        raise ValueError("only http(s) links can be fetched")
+    async with httpx.AsyncClient(timeout=20, headers={"User-Agent": UA}) as client:
+        resp = await _get(client, url)
+        resp.raise_for_status()
+        ctype = resp.headers.get("content-type", "")
+        if "html" not in ctype and "xml" not in ctype and "text" not in ctype:
+            raise ValueError(f"not a web page ({ctype or 'unknown type'})")
+        return await asyncio.to_thread(html_to_text, resp.text)
+
+
+def kev_info(db: Database, cves: list[str]) -> dict[str, dict]:
+    if not cves:
+        return {}
+    cves = sorted({c.upper() for c in cves})
+    marks = ",".join("?" * len(cves))
+    return {
+        r["cve"]: {
+            "vendor": r["vendor"],
+            "product": r["product"],
+            "name": r["name"],
+            "date_added": r["date_added"],
+            "ransomware": r["ransomware"],
+        }
+        for r in db.query(f"SELECT * FROM kev WHERE cve IN ({marks})", cves)
+    }
+
+
+def client() -> httpx.AsyncClient:
+    return httpx.AsyncClient(timeout=25, headers={"User-Agent": UA})
+
+
+def dumps(obj) -> str:
+    return json.dumps(obj, ensure_ascii=False)

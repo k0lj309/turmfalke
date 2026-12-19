@@ -1,0 +1,63 @@
+import pytest
+from fastapi.testclient import TestClient
+
+from cti_workbench.main import create_app
+
+W = {"X-CTIWB": "1"}
+
+
+@pytest.fixture
+def client(tmp_path):
+    with TestClient(create_app(tmp_path / "a.db", background=False)) as c:
+        yield c
+
+
+def test_settings_defaults_and_patch(client):
+    s = client.get("/api/settings").json()["settings"]
+    assert s["refresh_minutes"] == 20 and s["mark_read_on_open"] is True
+    r = client.patch("/api/settings", json={"refresh_minutes": 2, "retention_days": 90, "theme": "light"}, headers=W)
+    assert r.status_code == 200
+    s = r.json()["settings"]
+    assert s["refresh_minutes"] == 5  # clamped to the minimum
+    assert s["retention_days"] == 90 and s["theme"] == "light"
+    assert client.get("/api/status").json()["refresh_minutes"] == 5
+
+
+def test_settings_validation(client):
+    assert client.patch("/api/settings", json={"theme": "pink"}, headers=W).status_code == 400
+    assert client.patch("/api/settings", json={"nope": 1}, headers=W).status_code == 400
+    bad = {"custom_lookups": [{"name": "X", "url": "javascript:alert(1)", "types": ["ipv4"]}]}
+    assert client.patch("/api/settings", json=bad, headers=W).status_code == 400
+    no_placeholder = {"custom_lookups": [{"name": "X", "url": "https://x.example/", "types": ["ipv4"]}]}
+    assert client.patch("/api/settings", json=no_placeholder, headers=W).status_code == 400
+    ok = {"custom_lookups": [{"name": "SIEM", "url": "https://siem.example/?q={e}", "types": ["ipv4", "bogus"]}]}
+    s = client.patch("/api/settings", json=ok, headers=W).json()["settings"]
+    assert s["custom_lookups"] == [{"name": "SIEM", "url": "https://siem.example/?q={e}", "types": ["ipv4"]}]
+
+
+def test_reset_keeps_custom_links(client):
+    client.patch("/api/settings", json={"retention_days": 200, "custom_tools": [{"n": "Wiki", "u": "https://wiki.example"}]}, headers=W)
+    s = client.post("/api/settings/reset", json={}, headers=W).json()["settings"]
+    assert s["retention_days"] == 60
+    assert s["custom_tools"][0]["n"] == "Wiki"
+
+
+def test_export_import_roundtrip(client, tmp_path):
+    client.patch("/api/settings", json={"digest_days": 3}, headers=W)
+    exported = client.get("/api/admin/export").json()
+    assert exported["app"] == "cti-workbench" and exported["feeds"] and exported["keyword_lists"]
+    with TestClient(create_app(tmp_path / "b.db", background=False)) as other:
+        other.delete("/api/keywords/1", headers=W)
+        exported["feeds"].append({"name": "New", "url": "https://new.example/feed", "category": "News"})
+        r = other.post("/api/admin/import", json=exported, headers=W).json()
+        assert r["added_feeds"] == 1 and r["added_lists"] == 1
+        assert other.get("/api/settings").json()["settings"]["digest_days"] == 3
+    assert client.post("/api/admin/import", json={"app": "other"}, headers=W).status_code == 400
+
+
+def test_admin_stats_and_actions(client):
+    st = client.get("/api/admin/stats").json()
+    assert st["feeds"] > 30 and st["articles"] == 0
+    assert "deleted" in client.post("/api/admin/action", json={"action": "purge_unstarred"}, headers=W).json()["message"]
+    assert client.post("/api/admin/action", json={"action": "vacuum"}, headers=W).status_code == 200
+    assert client.post("/api/admin/action", json={"action": "drop_tables"}, headers=W).status_code == 400

@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'">
+<title>CTI Workbench</title>
+<link rel="stylesheet" href="/static/style.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%23ffc81f'/%3E%3Cpath d='M3.5 11l3-3 2 2 4-4.5' stroke='%23141413' stroke-width='2' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<script src="/static/theme.js"></script>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><span class="logo" aria-hidden="true"></span>CTI Workbench</div>
+  <nav class="tabs" role="tablist">
+    <button class="tab active" data-tab="news" role="tab">News <span class="pill" id="tab-unread"></span></button>
+    <button class="tab" data-tab="toolbox" role="tab">Toolbox</button>
+    <button class="tab" data-tab="settings" role="tab">Admin</button>
+  </nav>
+  <form id="quick-lookup" class="quick" autocomplete="off">
+    <span class="quick-icon" aria-hidden="true">⌕</span>
+    <input id="quick-input" type="text" placeholder="Look up IP, domain, hash, CVE…" spellcheck="false">
+    <span class="kbd">L</span>
+  </form>
+  <div class="status">
+    <span id="status-dot" class="sdot"></span>
+    <span id="status-text" class="muted">…</span>
+    <button id="btn-refresh" class="icon-btn" title="Fetch all feeds now (R)">↻</button>
+    <button id="btn-notify" class="icon-btn" title="Desktop alerts for new high-priority matches">🔕</button>
+    <button id="btn-theme" class="icon-btn" title="Light / dark theme (T)">◐</button>
+    <button id="btn-help" class="icon-btn" title="Keyboard shortcuts (?)">?</button>
+  </div>
+</header>
+
+<!-- NEWS -->
+<main id="tab-news" class="tabpanel news">
+  <aside class="sidebar">
+    <div class="side-group">
+      <div class="side-title">Views</div>
+      <ul id="views" class="side-list"></ul>
+    </div>
+    <div class="side-group">
+      <div class="side-title">Keyword lists <a href="#" id="edit-lists" class="side-link">Edit</a></div>
+      <ul id="lists" class="side-list"></ul>
+    </div>
+    <div class="side-group">
+      <div class="side-title">Category</div>
+      <div id="categories" class="chips"></div>
+    </div>
+    <div class="side-group">
+      <div class="side-title">Source</div>
+      <select id="source" class="input"></select>
+    </div>
+  </aside>
+
+  <section class="listpane">
+    <div id="kpis" class="kpis"></div>
+    <div class="toolbar">
+      <div class="search">
+        <span class="quick-icon" aria-hidden="true">⌕</span>
+        <input id="search" type="search" placeholder="Search titles, summaries, notes" spellcheck="false">
+        <span class="kbd">/</span>
+      </div>
+      <div class="seg" id="days" role="group" aria-label="Time window">
+        <button data-v="1">24h</button><button data-v="3">3d</button><button data-v="7">7d</button><button data-v="30">30d</button>
+      </div>
+      <div class="seg" id="sort" role="group" aria-label="Sort">
+        <button data-v="priority" title="Most important first">Priority</button><button data-v="newest" title="Newest first">Newest</button>
+      </div>
+    </div>
+    <div class="toolbar sub">
+      <label class="switch" title="Only unread (U)"><input type="checkbox" id="unread"><span></span>Unread only</label>
+      <label class="switch" title="Fold the same story from several sites into one row"><input type="checkbox" id="group" checked><span></span>Group duplicates</label>
+      <span class="spacer"></span>
+      <span id="list-count" class="muted"></span>
+      <button id="btn-markall" class="btn small ghost" title="Mark everything shown as read (Shift+A)">✓ Mark all read</button>
+      <button id="btn-digest" class="btn small" title="Markdown summary of the matches">Digest</button>
+    </div>
+    <ul id="articles" class="articles" tabindex="0"></ul>
+  </section>
+
+  <section class="detail" id="detail"></section>
+</main>
+
+<!-- TOOLBOX -->
+<main id="tab-toolbox" class="tabpanel toolbox hidden">
+  <div class="tb-grid">
+    <section class="card tb-main">
+      <div class="card-head">
+        <h2>Indicator lookup &amp; extraction</h2>
+        <span class="muted small">Defanged values are recognised. Nothing leaves your machine until you click a lookup link.</span>
+      </div>
+      <textarea id="tb-input" class="input mono" rows="7" placeholder="Paste one indicator or a whole report, email, or log…&#10;e.g. 185.220.101[.]4, hxxps://login-micros0ft[.]com/x, CVE-2024-3400, 44d88612fea8a8f36de82e1278abb02f"></textarea>
+      <div class="row">
+        <button id="tb-extract" class="btn primary">Extract &amp; look up <span class="kbd dark">⌘↵</span></button>
+        <button id="tb-defang" class="btn ghost">Defang</button>
+        <button id="tb-refang" class="btn ghost">Refang</button>
+        <button id="tb-clear" class="btn ghost">Clear</button>
+        <span class="spacer"></span>
+        <span id="tb-summary" class="muted"></span>
+      </div>
+      <div id="tb-results"></div>
+    </section>
+
+    <section class="card tb-side">
+      <div class="card-head"><h2>Quick utilities</h2></div>
+      <textarea id="ut-input" class="input mono" rows="4" placeholder="Input"></textarea>
+      <div class="util-btns">
+        <button class="btn small" data-util="b64d">Base64 ↓</button>
+        <button class="btn small" data-util="b64e">Base64 ↑</button>
+        <button class="btn small" data-util="urld">URL ↓</button>
+        <button class="btn small" data-util="urle">URL ↑</button>
+        <button class="btn small" data-util="hexd">Hex → text</button>
+        <button class="btn small" data-util="ts">Timestamp</button>
+        <button class="btn small" data-util="sha256">SHA-256</button>
+        <button class="btn small" data-util="json">Pretty JSON</button>
+        <button class="btn small" data-util="lines">Sort + dedupe</button>
+        <a class="btn small ghost" href="https://gchq.github.io/CyberChef/" target="_blank" rel="noopener noreferrer">CyberChef ↗</a>
+      </div>
+      <div class="out-wrap">
+        <textarea id="ut-output" class="input mono" rows="5" readonly placeholder="Output"></textarea>
+        <button id="ut-copy" class="btn small ghost out-copy" title="Copy output">Copy</button>
+      </div>
+    </section>
+  </div>
+
+  <section class="card">
+    <div class="card-head">
+      <h2>Tool directory</h2>
+      <span class="spacer"></span>
+      <div class="search compact"><span class="quick-icon" aria-hidden="true">⌕</span><input id="td-search" type="search" placeholder="Filter tools"></div>
+    </div>
+    <div id="td-cats" class="chips"></div>
+    <div id="td-grid" class="tool-grid"></div>
+  </section>
+</main>
+
+<!-- ADMIN -->
+<main id="tab-settings" class="tabpanel admin hidden">
+  <nav class="admin-nav" id="admin-nav">
+    <div class="side-title">Admin</div>
+    <button data-sec="general"><span class="icon">⚙</span>General</button>
+    <button data-sec="alerts"><span class="icon">◉</span>Alerts &amp; digest</button>
+    <button data-sec="keywords"><span class="icon">◆</span>Keyword lists</button>
+    <button data-sec="feeds"><span class="icon">≋</span>Feeds</button>
+    <button data-sec="lookups"><span class="icon">⌕</span>Lookups &amp; tools</button>
+    <button data-sec="data"><span class="icon">▤</span>Data &amp; backup</button>
+    <div class="admin-foot muted small">Changes save automatically.</div>
+  </nav>
+
+  <div class="admin-body">
+    <section class="admin-sec" data-sec="general">
+      <header class="sec-title"><h1>General</h1><p class="muted">How the app fetches, stores and shows news.</p></header>
+      <div class="card"><h2>Fetching &amp; storage</h2><div class="fields" id="f-fetch"></div></div>
+      <div class="card"><h2>When the app opens</h2><div class="fields" id="f-start"></div></div>
+      <div class="card"><h2>Reading</h2><div class="fields" id="f-reading"></div></div>
+      <div class="card"><h2>Appearance</h2><div class="fields" id="f-look"></div></div>
+      <div class="row"><span class="spacer"></span><button class="btn small ghost danger" id="reset-settings">Reset these settings to defaults</button></div>
+    </section>
+
+    <section class="admin-sec" data-sec="alerts">
+      <header class="sec-title"><h1>Alerts &amp; digest</h1><p class="muted">Desktop notifications appear while the app is open in a browser tab.</p></header>
+      <div class="card"><h2>Desktop alerts</h2><div class="fields" id="f-alerts"></div></div>
+      <div class="card"><h2>Digest</h2><div class="fields" id="f-digest"></div></div>
+    </section>
+
+    <section class="admin-sec" data-sec="keywords">
+      <header class="sec-title"><h1>Keyword lists</h1><span class="spacer"></span><button id="kl-add" class="btn primary small">+ New list</button></header>
+      <div class="hint">
+        <strong>How matching works:</strong> one term per line, case-insensitive, whole words.
+        <code>zero-day</code> also matches “zero day” · <code>lockbit*</code> matches a prefix (LockBit3.0) · <code>/regex/</code> for anything else.
+        <strong>High</strong> = top of the list + desktop alert · <strong>Medium</strong> = in the digest · <strong>Low</strong> = highlighted only.
+      </div>
+      <div id="kl-editor" class="kl-grid"></div>
+    </section>
+
+    <section class="admin-sec" data-sec="feeds">
+      <header class="sec-title"><h1>Feeds</h1><span class="spacer"></span><span id="feed-summary" class="muted small"></span></header>
+      <div class="card">
+        <form id="feed-add" class="row wrap">
+          <input name="url" class="input grow" type="url" placeholder="RSS / Atom feed URL" required>
+          <input name="name" class="input" placeholder="Name (optional)">
+          <input name="category" class="input" placeholder="Category" list="cat-options" value="News">
+          <datalist id="cat-options"></datalist>
+          <button class="btn primary small" type="submit">Add feed</button>
+        </form>
+        <table class="feeds">
+          <thead><tr><th></th><th>Name</th><th>Category</th><th class="num">Articles</th><th>Last fetch</th><th>Status</th><th></th></tr></thead>
+          <tbody id="feed-rows"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="admin-sec" data-sec="lookups">
+      <header class="sec-title"><h1>Lookups &amp; tools</h1><p class="muted">Which services appear next to indicators, plus your own links.</p></header>
+      <div class="card"><h2>Indicator extraction</h2><div class="fields" id="f-ioc"></div></div>
+      <div class="card">
+        <h2>Built-in lookup services</h2>
+        <p class="muted small">Turn off services you don't use. They disappear everywhere: article view, toolbox and quick lookup.</p>
+        <div id="lk-builtin" class="lk-grid"></div>
+      </div>
+      <div class="card">
+        <h2>Your own lookups</h2>
+        <p class="muted small">Any site that takes the indicator in its URL, e.g. an internal SIEM search. Use <code>{v}</code> for the raw value or <code>{e}</code> for the URL-encoded value.</p>
+        <form id="lk-add" class="stack">
+          <div class="row wrap">
+            <input name="name" class="input" placeholder="Name, e.g. Splunk" required maxlength="40">
+            <input name="url" class="input grow" placeholder="https://siem.example/search?q={e}" required>
+            <button class="btn primary small" type="submit">Add lookup</button>
+          </div>
+          <div class="row wrap" id="lk-types"></div>
+        </form>
+        <div id="lk-custom"></div>
+      </div>
+      <div class="card">
+        <h2>Your own tools</h2>
+        <p class="muted small">Links that show up in the Toolbox directory (category “My tools” unless you name another).</p>
+        <form id="tool-add" class="row wrap">
+          <input name="n" class="input" placeholder="Name" required maxlength="60">
+          <input name="u" class="input grow" type="url" placeholder="https://…" required>
+          <input name="d" class="input grow" placeholder="Short description">
+          <input name="c" class="input" placeholder="Category" value="My tools">
+          <button class="btn primary small" type="submit">Add tool</button>
+        </form>
+        <div id="tool-custom"></div>
+      </div>
+    </section>
+
+    <section class="admin-sec" data-sec="data">
+      <header class="sec-title"><h1>Data &amp; backup</h1><p class="muted">Everything lives in one SQLite file on this Mac.</p></header>
+      <div id="stats" class="stat-grid"></div>
+      <div class="card">
+        <h2>Backup</h2>
+        <p class="muted small">Export saves settings, feeds and keyword lists (not articles) as a JSON file. Import it on another machine or after a reset.</p>
+        <div class="row wrap">
+          <a class="btn small primary" href="/api/admin/export" download>Export configuration</a>
+          <label class="btn small"><input type="file" id="import-file" accept="application/json,.json" class="hidden">Import configuration…</label>
+          <label class="switch"><input type="checkbox" id="import-replace"><span></span>Replace my keyword lists (otherwise merge by name)</label>
+        </div>
+      </div>
+      <div class="card">
+        <h2>Maintenance</h2>
+        <div class="maint" id="maint"></div>
+      </div>
+    </section>
+  </div>
+</main>
+
+<div id="modal" class="modal hidden" role="dialog" aria-modal="true">
+  <div class="modal-box">
+    <div class="card-head"><h2 id="modal-title"></h2><span class="spacer"></span><button class="icon-btn" id="modal-close" title="Close (Esc)">✕</button></div>
+    <div id="modal-body"></div>
+  </div>
+</div>
+<div id="toast" class="toast hidden"></div>
+
+<script type="module" src="/static/app.js"></script>
+</body>
+</html>

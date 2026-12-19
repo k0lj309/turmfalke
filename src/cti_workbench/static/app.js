@@ -1,0 +1,1179 @@
+import { TYPE_LABELS, TOOLS, lookupLinks, lookupConfig, builtinServices } from "./tools.js";
+
+// ---------- helpers ----------------------------------------------------------
+// All untrusted text (feed titles, summaries, notes) goes in via textContent only.
+function h(tag, attrs = {}, ...children) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v === null || v === undefined || v === false) continue;
+    if (k === "class") el.className = v;
+    else if (k === "style") el.style.cssText = v;
+    else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    else if (k === "href") el.setAttribute("href", safeUrl(v));
+    else el.setAttribute(k, v === true ? "" : v);
+  }
+  for (const c of children.flat()) {
+    if (c === null || c === undefined || c === false) continue;
+    el.append(c instanceof Node ? c : document.createTextNode(String(c)));
+  }
+  return el;
+}
+const $ = (s) => document.querySelector(s);
+const $$ = (s) => [...document.querySelectorAll(s)];
+function safeUrl(u) {
+  try {
+    const url = new URL(u, location.href);
+    return ["http:", "https:"].includes(url.protocol) ? url.href : "#";
+  } catch { return "#"; }
+}
+const ext = (href, text, cls = "") => h("a", { href, target: "_blank", rel: "noopener noreferrer", class: cls }, text);
+const tag = (color, text, title) => h("span", { class: "tag", style: `--c:${color}`, title }, h("span", { class: "d" }), text);
+
+async function api(path, opts = {}) {
+  const init = { method: opts.method || "GET", headers: {} };
+  if (init.method !== "GET") init.headers["X-CTIWB"] = "1";
+  if (opts.body !== undefined) {
+    init.headers["Content-Type"] = "application/json";
+    init.body = JSON.stringify(opts.body);
+  }
+  const res = await fetch(path, init);
+  const ct = res.headers.get("content-type") || "";
+  const data = ct.includes("json") ? await res.json() : await res.text();
+  if (!res.ok) throw new Error((data && data.detail) || res.statusText);
+  return data;
+}
+
+function ago(iso) {
+  if (!iso) return "never";
+  const s = (Date.now() - new Date(iso).getTime()) / 1000;
+  if (s < 60) return "just now";
+  if (s < 3600) return `${Math.floor(s / 60)}m ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
+  return `${Math.floor(s / 86400)}d ago`;
+}
+const fmtDate = (iso) => new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+let toastTimer;
+function toast(msg, action) {
+  const t = $("#toast");
+  t.replaceChildren(h("span", {}, msg));
+  if (action) t.append(h("button", { class: "btn small", onclick: () => { action.fn(); t.classList.add("hidden"); } }, action.label));
+  t.classList.remove("hidden");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.add("hidden"), action ? 8000 : 3200);
+}
+
+async function copy(text, what = "Copied") {
+  try { await navigator.clipboard.writeText(text); toast(what); }
+  catch { toast("Clipboard blocked by the browser"); }
+}
+
+function modal(title, body) {
+  $("#modal-title").textContent = title;
+  $("#modal-body").replaceChildren(body);
+  $("#modal").classList.remove("hidden");
+}
+const closeModal = () => $("#modal").classList.add("hidden");
+
+// Refang / defang (mirrors ioc.py closely enough for UI use)
+function refang(t) {
+  return t
+    .replace(/\[\s*\.\s*\]|\(\s*\.\s*\)|\{\s*\.\s*\}/g, ".")
+    .replace(/\[\s*dot\s*\]|\(\s*dot\s*\)/gi, ".")
+    .replace(/\[\s*:\s*\]/g, ":")
+    .replace(/\[\s*\/\s*\]/g, "/")
+    .replace(/\[\s*@\s*\]|\[\s*at\s*\]/gi, "@")
+    .replace(/\bhxxp(s?)/gi, "http$1")
+    .replace(/\bfxp\b/gi, "ftp");
+}
+function defangValue(v) {
+  const s = v.replace(/^http/i, "hxxp");
+  if (s.includes("://")) {
+    const [scheme, rest] = s.split(/:\/\/(.*)/s);
+    const i = rest.indexOf("/");
+    const host = i < 0 ? rest : rest.slice(0, i);
+    return `${scheme}://${host.replaceAll(".", "[.]")}${i < 0 ? "" : rest.slice(i)}`;
+  }
+  if (s.includes("@")) {
+    const [u, d] = s.split("@");
+    return `${u}[@]${d.replaceAll(".", "[.]")}`;
+  }
+  return s.replaceAll(".", "[.]");
+}
+function defangText(t) {
+  return refang(t)
+    .replace(/\b(?:https?|ftp):\/\/[^\s<>"']+/gi, (m) => defangValue(m))
+    .replace(/(?<![\w[])(?:\d{1,3}\.){3}\d{1,3}(?![\w])/g, (m) => m.replaceAll(".", "[.]"))
+    .replace(/(?<![\w.[/@-])(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}(?![\w])/gi, (m) => m.replaceAll(".", "[.]"));
+}
+
+// ---------- state ------------------------------------------------------------
+const prefs = JSON.parse(localStorage.getItem("ctiwb-prefs") || "{}");
+const state = {
+  view: prefs.view || "all",
+  category: prefs.category || "",
+  feed: prefs.feed || "",
+  days: String(prefs.days || "3"),
+  sort: prefs.sort || "priority",
+  unread: prefs.unread ?? false,
+  group: prefs.group ?? true,
+  theme: document.documentElement.dataset.theme,
+  themeSetting: prefs.theme || "auto",
+  settings: null,
+  adminSec: prefs.adminSec || "general",
+  notify: prefs.notify ?? false,
+  q: "",
+  items: [],
+  counts: {},
+  sel: -1,
+  limit: 150,
+  lists: [],
+  feeds: [],
+  lastRefresh: null,
+  alertSince: null,
+  seenAlerts: new Set(),
+  fetching: false,
+};
+function savePrefs() {
+  const { view, category, feed, days, sort, unread, group, notify, adminSec } = state;
+  localStorage.setItem("ctiwb-prefs", JSON.stringify({ view, category, feed, days, sort, unread, group, notify, adminSec, theme: state.themeSetting }));
+}
+const DAY_LABEL = { 1: "24 hours", 3: "3 days", 7: "7 days", 30: "30 days" };
+const TIER = {
+  3: ["High priority", "#f25607"],
+  2: ["Medium", "#ffc81f"],
+  1: ["Low", "#777470"],
+  0: ["Other news", null],
+};
+
+// ---------- tabs & theme -------------------------------------------------------
+function showTab(name) {
+  $$(".tab").forEach((b) => b.classList.toggle("active", b.dataset.tab === name));
+  $$(".tabpanel").forEach((p) => p.classList.toggle("hidden", p.id !== `tab-${name}`));
+  if (name === "settings") loadAdmin();
+  if (name === "toolbox") setTimeout(() => $("#tb-input").focus(), 0);
+}
+$$(".tab").forEach((b) => b.addEventListener("click", () => showTab(b.dataset.tab)));
+
+function applyTheme(setting) {
+  state.themeSetting = setting;
+  state.theme = setting === "auto" ? (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark") : setting;
+  document.documentElement.dataset.theme = state.theme;
+  savePrefs();
+}
+function toggleTheme() {
+  const next = state.theme === "dark" ? "light" : "dark";
+  applyTheme(next);
+  saveSetting({ theme: next }, { quiet: true });
+}
+$("#btn-theme").addEventListener("click", toggleTheme);
+
+// ---------- sidebar & KPIs -------------------------------------------------------
+const VIEWS = [
+  ["all", "All articles", "◎"],
+  ["high", "High priority", "▲"],
+  ["matched", "Keyword matches", "◆"],
+  ["kev", "CISA KEV", "!"],
+  ["starred", "Starred", "★"],
+  ["unmatched", "No match", "○"],
+];
+
+function countEl(key) {
+  const c = state.counts;
+  const total = c[key] ?? 0;
+  const unread = c[`u:${key}`] ?? 0;
+  return h("span", { class: "count", title: `${unread} unread of ${total}` },
+    unread ? h("b", {}, unread) : String(total || ""));
+}
+
+function renderSidebar() {
+  $("#views").replaceChildren(
+    ...VIEWS.map(([key, label, icon]) =>
+      h("li", { class: state.view === key ? "active" : "", onclick: () => setView(key) },
+        h("span", { class: "icon" }, icon), h("span", { class: "label" }, label), countEl(key))
+    )
+  );
+  const prioLabel = { 3: "HIGH", 2: "MED", 1: "LOW" };
+  $("#lists").replaceChildren(
+    ...state.lists.filter((l) => l.enabled).map((l) =>
+      h("li", { class: state.view === `list:${l.id}` ? "active" : "", onclick: () => setView(`list:${l.id}`), title: l.terms.join(", ") },
+        h("span", { class: "dot", style: `background:${l.color}` }),
+        h("span", { class: "label" }, l.name),
+        h("span", { class: `prio-badge p${l.priority}` }, prioLabel[l.priority]),
+        countEl(String(l.id)))
+    )
+  );
+  const cats = [...new Set(state.feeds.filter((f) => f.enabled).map((f) => f.category))].sort();
+  $("#categories").replaceChildren(
+    ...["", ...cats].map((cat) =>
+      h("button", { class: "chip" + (state.category === cat ? " active" : ""), onclick: () => { state.category = cat; state.feed = ""; refreshList(); } }, cat || "All")
+    )
+  );
+  const sel = $("#source");
+  const feeds = state.feeds.filter((f) => f.enabled && (!state.category || f.category === state.category));
+  sel.replaceChildren(
+    h("option", { value: "" }, "All sources"),
+    ...feeds.map((f) => h("option", { value: f.id }, `${f.name}${f.unread ? `  ·  ${f.unread}` : ""}`))
+  );
+  sel.value = state.feed;
+  $("#tab-unread").textContent = state.counts.unread || "";
+  renderKpis();
+}
+
+function renderKpis() {
+  const c = state.counts;
+  const kpi = (cls, label, value, sub, active, onclick, dot) =>
+    h("button", { class: `kpi ${cls}${active ? " active" : ""}`, onclick },
+      h("div", { class: "k-label" }, dot ? h("span", { class: "k-dot", style: `background:${dot}` }) : null, label),
+      h("div", { class: "k-val" }, value ?? 0),
+      h("div", { class: "k-sub" }, sub));
+  $("#kpis").replaceChildren(
+    kpi("", "Unread", c["u:all"], `of ${c.all ?? 0} in ${DAY_LABEL[state.days] || state.days + " days"}`,
+      state.view === "all" && state.unread, () => { state.view = "all"; setUnread(true); }),
+    kpi("hot", "High priority", c["u:high"], `unread · ${c.high ?? 0} total`,
+      state.view === "high", () => setView("high"), "#f25607"),
+    kpi("crit", "KEV CVEs", c.kev, `stories · ${c["u:kev"] ?? 0} unread`,
+      state.view === "kev", () => setView("kev"), "#d22a2f"),
+    kpi("", "Last 24h", c.today, "new stories",
+      state.days === "1", () => { setSeg("days", "1"); }),
+  );
+}
+
+function setView(v) { state.view = v; refreshList(); }
+function setUnread(on) { state.unread = on; $("#unread").checked = on; refreshList(); }
+
+// segmented controls
+function initSeg(id, key) {
+  const root = $(`#${id}`);
+  const paint = () => root.querySelectorAll("button").forEach((b) => b.classList.toggle("active", b.dataset.v === state[key]));
+  root.addEventListener("click", (e) => {
+    const b = e.target.closest("button");
+    if (b) { state[key] = b.dataset.v; paint(); refreshList(); }
+  });
+  paint();
+  return paint;
+}
+const segPaint = { days: initSeg("days", "days"), sort: initSeg("sort", "sort") };
+function setSeg(key, v) { state[key] = v; segPaint[key](); refreshList(); }
+
+// ---------- article list -------------------------------------------------------
+let loadSeq = 0;
+async function loadArticles({ keepSelection = true } = {}) {
+  const seq = ++loadSeq;
+  const selId = keepSelection && state.items[state.sel]?.id;
+  const p = new URLSearchParams({ days: state.days, sort: state.sort, group: state.group, unread: state.unread, limit: 2000 });
+  if (state.view.startsWith("list:")) p.set("list", state.view.slice(5));
+  else if (state.view === "starred") p.set("starred", "true");
+  else p.set("list", state.view);
+  if (state.category) p.set("category", state.category);
+  if (state.feed) p.set("feed", state.feed);
+  if (state.q) p.set("q", state.q);
+  const data = await api(`/api/articles?${p}`);
+  if (seq !== loadSeq) return; // a newer request superseded this one
+  state.items = data.items;
+  state.counts = data.counts;
+  state.sel = selId ? state.items.findIndex((i) => i.id === selId) : -1;
+  renderSidebar();
+  renderList();
+  if (state.sel < 0) renderDetail(null);
+}
+
+function refreshList() {
+  savePrefs();
+  state.limit = 150;
+  loadArticles({ keepSelection: false }).catch((e) => toast(`Loading failed: ${e.message}`));
+}
+
+function sectionKey(it) {
+  if (state.sort === "priority") return String(it.tier);
+  const d = new Date(it.published);
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const diff = Math.round((today - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 86400000);
+  if (diff <= 0) return "Today";
+  if (diff === 1) return "Yesterday";
+  return d.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "short" });
+}
+function sectionHead(key, n) {
+  if (state.sort === "priority") {
+    const [label, color] = TIER[key];
+    return h("li", { class: "sec-head" }, color ? h("span", { class: "k-dot", style: `background:${color}` }) : null, label, h("span", { class: "n" }, `· ${n}`));
+  }
+  return h("li", { class: "sec-head" }, key, h("span", { class: "n" }, `· ${n}`));
+}
+
+function rowFor(it, idx) {
+  const top = it.matches[0];
+  const barColor = it.kev.length ? "#d22a2f" : top ? top.color : "transparent";
+  const star = h("button", { class: "star" + (it.starred ? " on" : ""), title: "Star (S)", onclick: (e) => { e.stopPropagation(); toggleStar(idx); } }, it.starred ? "★" : "☆");
+  return h("li", { class: `art${it.read ? " read" : ""}${idx === state.sel ? " sel" : ""}`, "data-idx": idx, onclick: () => select(idx) },
+    h("div", { class: "bar", style: `background:${barColor}` }),
+    h("div", {},
+      h("div", { class: "title" }, h("span", { class: "unread-dot" }), it.title),
+      h("div", { class: "meta" },
+        h("span", { class: "src" }, it.source),
+        h("span", { class: "sep" }, "·"),
+        h("span", { title: fmtDate(it.published) }, ago(it.published)),
+        it.kev.length ? h("span", { class: "tag kev", title: it.kev.join(", ") }, h("span", { class: "d" }), it.kev.length === 1 ? `KEV ${it.kev[0]}` : `KEV × ${it.kev.length}`) : null,
+        ...it.matches.map((m) => tag(m.color, m.name, m.words.join(", "))),
+        it.dupes.length ? h("span", { class: "tag outline", title: it.dupes.map((d) => d.source).join(", ") }, `+${it.dupes.length} source${it.dupes.length > 1 ? "s" : ""}`) : null,
+        it.note ? h("span", { title: it.note }, "✎ note") : null)),
+    star);
+}
+
+function renderList() {
+  const ul = $("#articles");
+  const shown = state.items.slice(0, state.limit);
+  const sectionCounts = {};
+  for (const it of state.items) { const k = sectionKey(it); sectionCounts[k] = (sectionCounts[k] || 0) + 1; }
+  const nodes = [];
+  let lastKey = null;
+  shown.forEach((it, idx) => {
+    const key = sectionKey(it);
+    if (key !== lastKey) { nodes.push(sectionHead(key, sectionCounts[key])); lastKey = key; }
+    nodes.push(rowFor(it, idx));
+  });
+  ul.replaceChildren(...nodes);
+  if (state.items.length > state.limit) {
+    ul.append(h("li", { class: "load-more" }, h("button", { class: "btn small", onclick: () => { state.limit += 300; renderList(); } }, `Show ${Math.min(300, state.items.length - state.limit)} more`)));
+  }
+  if (!shown.length) {
+    ul.append(h("li", { class: "empty-state" },
+      state.lastRefresh
+        ? [h("div", { class: "big" }, "Nothing here"), "No stories match these filters. Try a longer time window or turn off “Unread only”."]
+        : [h("div", { class: "big" }, "Fetching feeds…"), "The first fetch takes about 30 seconds."]));
+  }
+  const grouped = state.items.reduce((n, i) => n + i.dupes.length, 0);
+  $("#list-count").textContent = `${state.items.length} stories` + (grouped ? ` · ${grouped} folded` : "");
+}
+
+function updateRow(idx) {
+  const old = $(`#articles li[data-idx="${idx}"]`);
+  if (old) old.replaceWith(rowFor(state.items[idx], idx));
+}
+
+async function setRead(idx, read) {
+  const it = state.items[idx];
+  if (!it || it.read === read) return;
+  it.read = read;
+  state.counts.unread = Math.max(0, (state.counts.unread || 0) + (read ? -1 : 1));
+  $("#tab-unread").textContent = state.counts.unread || "";
+  updateRow(idx);
+  const ids = [it.id, ...(read ? it.dupes.map((d) => d.id) : [])];
+  await api("/api/articles/mark-read", { method: "POST", body: { ids, read } });
+}
+
+async function toggleStar(idx) {
+  const it = state.items[idx];
+  it.starred = !it.starred;
+  updateRow(idx);
+  if (idx === state.sel) renderActionbar(it);
+  await api(`/api/articles/${it.id}`, { method: "PATCH", body: { starred: it.starred } });
+}
+
+function select(idx, { scroll = false } = {}) {
+  if (idx < 0 || idx >= state.items.length) return;
+  const prev = state.sel;
+  state.sel = idx;
+  if (idx >= state.limit) { state.limit = idx + 50; renderList(); }
+  if (prev >= 0) updateRow(prev);
+  updateRow(idx);
+  const it = state.items[idx];
+  renderDetail(it);
+  if (scroll) $(`#articles li[data-idx="${idx}"]`)?.scrollIntoView({ block: "nearest" });
+  if (!it.read && state.settings?.mark_read_on_open !== false) setRead(idx, true).then(() => renderActionbar(it)).catch(() => {});
+}
+
+// ---------- detail -------------------------------------------------------------
+function highlight(text, words) {
+  const frag = document.createDocumentFragment();
+  const uniq = [...new Set(words.filter(Boolean).map((w) => w.toLowerCase()))].sort((a, b) => b.length - a.length);
+  if (!uniq.length) { frag.append(text); return frag; }
+  const re = new RegExp(`(${uniq.map(escapeRe).join("|")})`, "gi");
+  let last = 0;
+  for (const m of text.matchAll(re)) {
+    frag.append(text.slice(last, m.index), h("mark", {}, m[0]));
+    last = m.index + m[0].length;
+  }
+  frag.append(text.slice(last));
+  return frag;
+}
+
+function emptyDetail() {
+  const keys = [["J", "K", "next / previous"], ["O", null, "open article"], ["S", null, "star"], ["E", null, "extract IOCs"], ["L", null, "look up an indicator"], ["?", null, "all shortcuts"]];
+  return h("div", { class: "empty" },
+    h("div", { class: "glyph" }, "◆"),
+    h("div", { class: "big" }, "Select a story to read"),
+    h("div", { class: "keys" }, ...keys.flatMap(([a, b, d]) => [
+      h("span", {}, h("span", { class: "kbd" }, a), b ? [" ", h("span", { class: "kbd" }, b)] : null),
+      h("span", { class: "muted" }, d)])));
+}
+
+function renderActionbar(it) {
+  const bar = $("#actionbar");
+  if (!bar) return;
+  const idx = state.items.indexOf(it);
+  bar.replaceChildren(
+    ext(it.link, "Open article ↗", "btn small primary"),
+    h("button", { class: "btn small ghost", onclick: () => toggleStar(idx), title: "S" }, it.starred ? "★ Starred" : "☆ Star"),
+    h("button", { class: "btn small ghost", onclick: () => setRead(idx, !it.read).then(() => renderActionbar(it)), title: "M" }, it.read ? "Mark unread" : "Mark read"),
+    h("button", { class: "btn small ghost", onclick: () => copy(`${it.title}\n${it.link}`, "Title + link copied") }, "Copy link"),
+    h("span", { class: "spacer" }),
+    h("button", { class: "icon-btn", title: "Previous (K)", onclick: () => select(state.sel - 1, { scroll: true }) }, "↑"),
+    h("button", { class: "icon-btn", title: "Next (J)", onclick: () => select(state.sel + 1, { scroll: true }) }, "↓"),
+    h("button", { class: "icon-btn", title: "Close (Esc)", onclick: () => { const p = state.sel; state.sel = -1; updateRow(p); renderDetail(null); } }, "✕"),
+  );
+}
+
+let noteTimer;
+function renderDetail(it) {
+  const pane = $("#detail");
+  if (!it) { pane.replaceChildren(emptyDetail()); return; }
+  const words = it.matches.flatMap((m) => m.words).concat(it.cves);
+  const idx = state.items.indexOf(it);
+
+  const iocBox = h("div", { id: "ioc-box" });
+  const cveBox = h("div", { class: "ioc-group" });
+  if (it.cves.length) {
+    cveBox.append(...it.cves.map((c) => h("div", { class: "ioc" },
+      h("span", { class: "val" }, c),
+      it.kev.includes(c) ? h("span", { class: "tag solid-kev" }, "KEV") : null,
+      h("span", { class: "epss", "data-cve": c }),
+      h("span", { class: "spacer" }),
+      ...lookupLinks("cve", c).slice(0, 5).map(([n, u]) => ext(u, n, "lk")))));
+    loadEpss(it.cves, cveBox);
+  }
+
+  const saved = h("span", { class: "saved" });
+  const note = h("textarea", { class: "input note", placeholder: "Your notes — saved automatically, searchable, and included in the digest" });
+  note.value = it.note || "";
+  note.addEventListener("input", () => {
+    clearTimeout(noteTimer);
+    saved.textContent = "…";
+    noteTimer = setTimeout(async () => {
+      it.note = note.value;
+      await api(`/api/articles/${it.id}`, { method: "PATCH", body: { note: note.value } });
+      saved.textContent = "Saved";
+      updateRow(idx);
+    }, 600);
+  });
+
+  pane.replaceChildren(
+    h("div", { class: "actionbar", id: "actionbar" }),
+    h("div", { class: "detail-body" },
+      h("div", { class: "eyebrow" }, h("span", { class: "src" }, it.source), h("span", { class: "sep" }, "·"), h("span", {}, it.category), h("span", { class: "sep" }, "·"), h("span", { title: ago(it.published) }, fmtDate(it.published))),
+      h("h1", {}, ext(it.link, it.title)),
+      it.matches.length || it.kev.length ? h("div", { class: "why" },
+        h("div", { class: "eyebrow" }, "Why you're seeing this"),
+        it.kev.length ? h("div", { class: "match-row" }, h("span", { class: "tag solid-kev" }, "KEV"), `${it.kev.join(", ")} ${it.kev.length > 1 ? "are" : "is"} in CISA's Known Exploited Vulnerabilities catalog`) : null,
+        ...it.matches.map((m) => h("div", { class: "match-row" }, tag(m.color, m.name), ...m.words.map((w) => h("span", { class: "tag outline" }, w))))) : null,
+      h("div", { class: "summary" }, highlight(it.summary || "(This feed has no summary. Open the article to read it.)", words)),
+      it.dupes.length ? h("div", { class: "section" },
+        h("h3", {}, `Also reported by · ${it.dupes.length}`),
+        h("ul", { class: "dupes" }, ...it.dupes.map((d) => h("li", {}, h("span", { class: "src" }, d.source), ext(d.link, d.title), h("span", { class: "muted" }, ` · ${ago(d.published)}`))))) : null,
+      it.cves.length ? h("div", { class: "section" }, h("h3", {}, `CVEs · ${it.cves.length}`), cveBox) : null,
+      h("div", { class: "section" },
+        h("div", { class: "section-head" }, h("h3", {}, "Indicators"),
+          h("button", { class: "btn small", id: "btn-iocs", onclick: () => extractArticleIocs(it, iocBox) }, "Extract from full article", h("span", { class: "kbd" }, "E"))),
+        iocBox),
+      h("div", { class: "section" }, h("div", { class: "section-head" }, h("h3", {}, "Notes"), saved), note),
+    ),
+  );
+  renderActionbar(it);
+  pane.scrollTop = 0;
+}
+
+async function loadEpss(cves, container) {
+  try {
+    const data = await api(`/api/cve?ids=${encodeURIComponent(cves.join(","))}`);
+    for (const [cve, info] of Object.entries(data)) {
+      const span = container.querySelector(`.epss[data-cve="${cve}"]`);
+      if (!span) continue;
+      if (info.epss) {
+        span.textContent = `EPSS ${(info.epss.score * 100).toFixed(1)}%`;
+        span.title = `Exploitation probability in the next 30 days. Percentile: ${(info.epss.percentile * 100).toFixed(1)}`;
+        span.classList.toggle("hi", info.epss.score >= 0.1);
+      }
+      if (info.kev && !span.previousElementSibling?.classList.contains("solid-kev")) {
+        span.before(h("span", { class: "tag solid-kev", title: `${info.kev.vendor} ${info.kev.product}, added ${info.kev.date_added}` }, "KEV"));
+      }
+    }
+  } catch { /* EPSS is best-effort */ }
+}
+
+async function extractArticleIocs(it, box) {
+  const btn = $("#btn-iocs");
+  if (btn) { btn.disabled = true; btn.firstChild.textContent = "Reading article…"; }
+  try {
+    const data = await api(`/api/articles/${it.id}/iocs`);
+    box.replaceChildren();
+    if (data.error) box.append(h("p", { class: "muted small" }, data.error));
+    renderIocs(box, data.iocs, data.kev);
+    if (!Object.keys(data.iocs).length) box.append(h("p", { class: "muted small" }, "No indicators found. Domains and URLs only count when the article defangs them (evil[.]com), to keep news noise out."));
+  } catch (e) {
+    box.replaceChildren(h("p", { class: "muted small" }, `Failed: ${e.message}`));
+  } finally {
+    if (btn) { btn.disabled = false; btn.firstChild.textContent = "Extract from full article"; }
+  }
+}
+
+// ---------- IOC rendering (shared by article view and toolbox) -------------------
+function renderIocs(box, iocs, kev = {}) {
+  const order = ["cve", "ipv4", "ipv6", "domain", "url", "sha256", "sha1", "md5", "email", "asn", "attack"];
+  const allVals = [];
+  for (const type of order) {
+    const vals = iocs[type];
+    if (!vals?.length) continue;
+    allVals.push(...vals.map((v) => [type, v]));
+    const defangable = ["ipv4", "ipv6", "domain", "url", "email"].includes(type);
+    const group = h("div", { class: "ioc-group" },
+      h("div", { class: "ioc-group-head" },
+        TYPE_LABELS[type] || type, h("span", { class: "cnt" }, vals.length), h("span", { class: "spacer" }),
+        h("button", { class: "btn small ghost", onclick: () => copy(vals.join("\n"), `${vals.length} copied`) }, "Copy"),
+        defangable ? h("button", { class: "btn small ghost", onclick: () => copy(vals.map(defangValue).join("\n"), `${vals.length} copied (defanged)`) }, "Copy defanged") : null));
+    for (const v of vals.slice(0, 300)) {
+      group.append(h("div", { class: "ioc" },
+        h("span", { class: "val" }, v),
+        type === "cve" && kev[v] ? h("span", { class: "tag solid-kev", title: `${kev[v].vendor} ${kev[v].product}, added ${kev[v].date_added}` }, "KEV") : null,
+        type === "cve" ? h("span", { class: "epss", "data-cve": v }) : null,
+        h("button", { class: "btn small ghost cp", title: "Copy", onclick: () => copy(defangable ? defangValue(v) : v, "Copied" + (defangable ? " (defanged)" : "")) }, "⧉"),
+        h("span", { class: "spacer" }),
+        ...lookupLinks(type, v).map(([n, u]) => ext(u, n, "lk"))));
+    }
+    if (vals.length > 300) group.append(h("div", { class: "ioc muted" }, `…and ${vals.length - 300} more (use Copy)`));
+    box.append(group);
+  }
+  if (allVals.length) {
+    const csv = "type,value\n" + allVals.map(([t, v]) => `${t},"${v.replaceAll('"', '""')}"`).join("\n");
+    box.prepend(h("div", { class: "ioc-summary" },
+      h("strong", {}, `${allVals.length} indicators`),
+      h("span", { class: "spacer" }),
+      h("button", { class: "btn small ghost", onclick: () => copy(allVals.map(([, v]) => v).join("\n"), "All copied") }, "Copy all"),
+      h("button", { class: "btn small ghost", onclick: () => copy(csv, "CSV copied") }, "Copy as CSV")));
+  }
+  if (iocs.cve?.length) loadEpss(iocs.cve, box);
+}
+
+// ---------- toolbar wiring -------------------------------------------------------
+$("#unread").checked = state.unread;
+$("#group").checked = state.group;
+$("#unread").addEventListener("change", (e) => setUnread(e.target.checked));
+$("#group").addEventListener("change", (e) => { state.group = e.target.checked; refreshList(); });
+$("#source").addEventListener("change", (e) => { state.feed = e.target.value; refreshList(); });
+let searchTimer;
+$("#search").addEventListener("input", (e) => {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => { state.q = e.target.value.trim(); refreshList(); }, 250);
+});
+$("#edit-lists").addEventListener("click", (e) => { e.preventDefault(); state.adminSec = "keywords"; showTab("settings"); });
+
+$("#btn-markall").addEventListener("click", async () => {
+  const unread = state.items.filter((it) => !it.read);
+  if (!unread.length) return toast("Nothing unread here");
+  const ids = unread.flatMap((it) => [it.id, ...it.dupes.map((d) => d.id)]);
+  await api("/api/articles/mark-read", { method: "POST", body: { ids, read: true } });
+  await loadArticles();
+  toast(`${unread.length} marked as read`, {
+    label: "Undo",
+    fn: async () => { await api("/api/articles/mark-read", { method: "POST", body: { ids, read: false } }); loadArticles(); },
+  });
+});
+
+$("#btn-digest").addEventListener("click", async () => {
+  const days = state.settings?.digest_days ?? 1;
+  const md = await api("/api/digest");
+  const dl = () => {
+    const a = h("a", { download: `cti-digest-${new Date().toISOString().slice(0, 10)}.md` });
+    a.href = URL.createObjectURL(new Blob([md], { type: "text/markdown" }));
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  };
+  modal(`Digest · last ${DAY_LABEL[days] || days + " days"}`, h("div", {},
+    h("p", { class: "muted small" }, "Matches and KEV CVEs grouped by keyword list, ready to paste into Teams, Slack, OneNote, Obsidian or an email. Change what goes in under Admin → Alerts & digest."),
+    h("div", { class: "row" },
+      h("button", { class: "btn small primary", onclick: () => copy(md, "Digest copied") }, "Copy Markdown"),
+      h("button", { class: "btn small", onclick: dl }, "Download .md")),
+    h("pre", { class: "mono" }, md)));
+});
+
+// ---------- quick lookup ----------------------------------------------------------
+$("#quick-lookup").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const v = $("#quick-input").value.trim();
+  if (!v) return;
+  showTab("toolbox");
+  $("#tb-input").value = v;
+  $("#quick-input").value = "";
+  $("#quick-input").blur();
+  runExtract();
+});
+
+// ---------- refresh / status / alerts ---------------------------------------------
+function setStatusBusy(busy) {
+  state.fetching = busy;
+  $("#status-dot").className = "sdot" + (busy ? " busy" : "");
+  $("#btn-refresh").classList.toggle("spin", busy);
+  $("#btn-refresh").disabled = busy;
+  if (busy) $("#status-text").textContent = "Fetching feeds…";
+}
+
+async function doRefresh() {
+  if (state.fetching) return;
+  setStatusBusy(true);
+  try {
+    const r = await api("/api/refresh", { method: "POST" });
+    if (r.busy) toast("Already fetching – hang on");
+    else toast(`${r.new} new article${r.new === 1 ? "" : "s"} from ${r.feeds} feeds` + (r.errors.length ? ` · ${r.errors.length} feed error${r.errors.length > 1 ? "s" : ""}` : ""));
+    await loadArticles();
+    await loadMeta();
+  } catch (e) { toast(`Refresh failed: ${e.message}`); }
+  finally { setStatusBusy(false); pollStatus(); }
+}
+$("#btn-refresh").addEventListener("click", doRefresh);
+
+function updateNotifyButton() {
+  const b = $("#btn-notify");
+  b.textContent = state.notify ? "🔔" : "🔕";
+  b.classList.toggle("on", state.notify);
+  b.title = state.notify ? "Desktop alerts ON for new high-priority matches (click to turn off)" : "Desktop alerts off (click to turn on)";
+}
+$("#btn-notify").addEventListener("click", async () => {
+  if (!state.notify) {
+    if (!("Notification" in window)) return toast("This browser has no desktop notifications");
+    const perm = await Notification.requestPermission();
+    if (perm !== "granted") return toast("Notifications are blocked – allow them for this site in the browser settings");
+    state.notify = true;
+    toast("Desktop alerts on: new HIGH-priority matches and KEV CVEs");
+  } else { state.notify = false; toast("Desktop alerts off"); }
+  savePrefs(); updateNotifyButton();
+});
+
+async function pollStatus() {
+  try {
+    const s = await api(`/api/status${state.alertSince ? `?since=${encodeURIComponent(state.alertSince)}` : ""}`);
+    if (!state.fetching) {
+      $("#status-dot").className = "sdot" + (s.refreshing ? " busy" : "");
+      $("#status-text").textContent = s.refreshing ? "Fetching feeds…" : `Updated ${ago(s.last_refresh)}`;
+    }
+    $("#status-text").title = `${s.articles} articles stored · ${s.kev_count} KEV CVEs · auto-refresh every ${s.refresh_minutes} min`;
+    const changed = s.last_refresh && s.last_refresh !== state.lastRefresh;
+    const first = state.lastRefresh === null;
+    state.lastRefresh = s.last_refresh;
+    if (s.alerts?.length) {
+      const fresh = s.alerts.filter((a) => !state.seenAlerts.has(a.id));
+      fresh.forEach((a) => state.seenAlerts.add(a.id));
+      if (fresh.length && state.notify && Notification.permission === "granted") {
+        for (const a of fresh.slice(0, 5)) {
+          const n = new Notification(a.title, { body: `${a.source} · ${[...a.kev, ...a.lists].join(", ")}`, tag: a.id });
+          n.onclick = () => { window.focus(); showTab("news"); jumpTo(a.id); };
+        }
+      }
+      if (fresh.length) toast(`${fresh.length} new high-priority match${fresh.length > 1 ? "es" : ""}`);
+    }
+    state.alertSince = s.now;
+    const typing = ["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName);
+    if (changed && !first && !typing) { await loadArticles(); await loadMeta(); }
+    else if (changed && first && !state.items.length) { await loadArticles(); }
+    if (!s.last_refresh || s.refreshing) setTimeout(pollStatus, 5000); // a fetch is running: check again soon
+  } catch {
+    $("#status-dot").className = "sdot down";
+    $("#status-text").textContent = "Server not reachable";
+  }
+}
+
+async function jumpTo(id) {
+  let idx = state.items.findIndex((i) => i.id === id);
+  if (idx < 0) { state.view = "all"; state.q = ""; $("#search").value = ""; await loadArticles({ keepSelection: false }); idx = state.items.findIndex((i) => i.id === id); }
+  if (idx >= 0) select(idx, { scroll: true });
+}
+
+async function loadMeta() {
+  [state.lists, state.feeds] = await Promise.all([api("/api/keywords"), api("/api/feeds")]);
+  renderSidebar();
+}
+
+// ---------- keyboard ------------------------------------------------------------
+const SHORTCUTS = [
+  ["J  /  ↓", "Next story"], ["K  /  ↑", "Previous story"], ["O  /  Enter", "Open article in a new tab"],
+  ["S", "Star / unstar"], ["M", "Toggle read"], ["E", "Extract IOCs from the full article"],
+  ["L", "Look up an indicator"], ["/", "Search stories"], ["U", "Unread only on / off"],
+  ["P  /  N", "Sort by priority / newest"], ["R", "Fetch feeds now"], ["Shift + A", "Mark everything shown as read"],
+  ["1  /  2  /  3", "News / Toolbox / Feeds & keywords"], ["T", "Light / dark theme"],
+  ["⌘ + Enter", "Toolbox: extract & look up"], ["Esc", "Close dialog or article, leave a text field"],
+];
+function showHelp() {
+  modal("Keyboard shortcuts", h("table", { class: "shortcuts" }, ...SHORTCUTS.map(([k, d]) => h("tr", {}, h("td", {}, h("span", { class: "kbd" }, k)), h("td", {}, d)))));
+}
+$("#btn-help").addEventListener("click", showHelp);
+$("#modal-close").addEventListener("click", closeModal);
+$("#modal").addEventListener("click", (e) => { if (e.target.id === "modal") closeModal(); });
+
+document.addEventListener("keydown", (e) => {
+  const tagName = document.activeElement?.tagName;
+  if (e.key === "Escape") {
+    if (!$("#modal").classList.contains("hidden")) return closeModal();
+    if (["INPUT", "TEXTAREA", "SELECT"].includes(tagName)) return document.activeElement.blur();
+    if (state.sel >= 0) { const p = state.sel; state.sel = -1; updateRow(p); renderDetail(null); }
+    return;
+  }
+  if (["INPUT", "TEXTAREA", "SELECT"].includes(tagName) || e.metaKey || e.ctrlKey || e.altKey) return;
+  const newsVisible = !$("#tab-news").classList.contains("hidden");
+  const it = state.items[state.sel];
+  const k = e.key;
+  if (k === "1") return showTab("news");
+  if (k === "2") return showTab("toolbox");
+  if (k === "3") return showTab("settings");
+  if (k === "?") return showHelp();
+  if (k === "r") return doRefresh();
+  if (k === "t") return toggleTheme();
+  if (k === "l") { e.preventDefault(); return $("#quick-input").focus(); }
+  if (!newsVisible) return;
+  if (k === "j" || k === "ArrowDown") { e.preventDefault(); select(Math.min(state.sel + 1, state.items.length - 1), { scroll: true }); }
+  else if (k === "k" || k === "ArrowUp") { e.preventDefault(); select(Math.max(state.sel - 1, 0), { scroll: true }); }
+  else if ((k === "o" || k === "Enter") && it) window.open(safeUrl(it.link), "_blank", "noopener");
+  else if (k === "s" && it) toggleStar(state.sel);
+  else if (k === "m" && it) setRead(state.sel, !it.read).then(() => renderActionbar(it));
+  else if (k === "e" && it) extractArticleIocs(it, $("#ioc-box"));
+  else if (k === "/") { e.preventDefault(); $("#search").focus(); }
+  else if (k === "u") setUnread(!state.unread);
+  else if (k === "p") setSeg("sort", "priority");
+  else if (k === "n") setSeg("sort", "newest");
+  else if (k === "A" && e.shiftKey) $("#btn-markall").click();
+});
+
+// ---------- toolbox ---------------------------------------------------------------
+async function runExtract() {
+  const text = $("#tb-input").value;
+  const out = $("#tb-results");
+  if (!text.trim()) return;
+  const data = await api("/api/extract", { method: "POST", body: { text } });
+  out.replaceChildren();
+  renderIocs(out, data.iocs, data.kev);
+  const n = Object.values(data.iocs).reduce((a, v) => a + v.length, 0);
+  $("#tb-summary").textContent = n ? "" : "No indicators recognised.";
+}
+$("#tb-extract").addEventListener("click", runExtract);
+$("#tb-input").addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); runExtract(); } });
+$("#tb-defang").addEventListener("click", () => { $("#tb-input").value = defangText($("#tb-input").value); });
+$("#tb-refang").addEventListener("click", () => { $("#tb-input").value = refang($("#tb-input").value); });
+$("#tb-clear").addEventListener("click", () => { $("#tb-input").value = ""; $("#tb-results").replaceChildren(); $("#tb-summary").textContent = ""; $("#tb-input").focus(); });
+
+const UTILS = {
+  b64d: (s) => new TextDecoder().decode(Uint8Array.from(atob(s.replace(/\s+/g, "").replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0))),
+  b64e: (s) => btoa(String.fromCharCode(...new TextEncoder().encode(s))),
+  urld: (s) => decodeURIComponent(s.replace(/\+/g, " ")),
+  urle: (s) => encodeURIComponent(s),
+  hexd: (s) => new TextDecoder().decode(Uint8Array.from((s.replace(/[^0-9a-f]/gi, "").match(/../g) || []).map((b) => parseInt(b, 16)))),
+  ts: (s) => s.trim().split(/\n/).map((line) => {
+    const v = line.trim();
+    if (/^\d{9,13}$/.test(v)) { const ms = v.length > 10 ? Number(v) : Number(v) * 1000; return `${v} → ${new Date(ms).toISOString()}`; }
+    if (/^\d{17,18}$/.test(v)) { const ms = Number(BigInt(v) / 10000n - 11644473600000n); return `${v} (Windows FILETIME) → ${new Date(ms).toISOString()}`; }
+    const d = new Date(v);
+    return isNaN(d) ? `${v} → ?` : `${v} → ${Math.floor(d.getTime() / 1000)} (unix) · ${d.toISOString()}`;
+  }).join("\n"),
+  sha256: async (s) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)))].map((b) => b.toString(16).padStart(2, "0")).join(""),
+  json: (s) => JSON.stringify(JSON.parse(s), null, 2),
+  lines: (s) => [...new Set(s.split(/\r?\n/).map((l) => l.trim()).filter(Boolean))].sort().join("\n"),
+};
+$$("[data-util]").forEach((b) => b.addEventListener("click", async () => {
+  try { $("#ut-output").value = await UTILS[b.dataset.util]($("#ut-input").value); }
+  catch (e) { $("#ut-output").value = `Error: ${e.message}`; }
+}));
+$("#ut-copy").addEventListener("click", () => copy($("#ut-output").value));
+
+let toolCat = "";
+function allTools() {
+  return [...(state.settings?.custom_tools || []).map((t) => ({ ...t, cost: "mine" })), ...TOOLS];
+}
+function renderTools() {
+  const q = $("#td-search").value.trim().toLowerCase();
+  const tools = allTools();
+  const cats = [...new Set(tools.map((t) => t.c))];
+  $("#td-cats").replaceChildren(...["", ...cats].map((c) => h("button", { class: "chip" + (toolCat === c ? " active" : ""), onclick: () => { toolCat = c; renderTools(); } }, c || `All · ${tools.length}`)));
+  const list = tools.filter((t) => (!toolCat || t.c === toolCat) && (!q || `${t.n} ${t.d} ${t.c}`.toLowerCase().includes(q)));
+  $("#td-grid").replaceChildren(...list.map((t) => h("a", { class: "tool", href: t.u, target: "_blank", rel: "noopener noreferrer" },
+    h("div", { class: "tn" }, t.n, h("span", { class: "arr" }, "↗"), h("span", { class: `cost ${t.cost}` }, t.cost)),
+    h("div", { class: "td" }, t.d),
+    h("div", { class: "tc" }, t.c))));
+}
+$("#td-search").addEventListener("input", renderTools);
+
+// ---------- admin ----------------------------------------------------------------------
+async function loadSettingsData() {
+  const r = await api("/api/settings");
+  state.settings = r.settings;
+  state.lookupTypes = r.lookup_types;
+  applySettings();
+}
+
+function applySettings({ initial = false } = {}) {
+  const st = state.settings;
+  lookupConfig.disabled = new Set(st.disabled_lookups);
+  lookupConfig.custom = st.custom_lookups;
+  if (initial) {
+    applyTheme(st.theme);
+    state.view = st.start_view;
+    state.days = st.start_days;
+    state.sort = st.start_sort;
+    state.unread = st.start_unread;
+    state.group = st.group_duplicates;
+    $("#unread").checked = state.unread;
+    $("#group").checked = state.group;
+    segPaint.days(); segPaint.sort();
+  }
+  renderTools();
+}
+
+async function saveSetting(patch, { reload = false, quiet = false } = {}) {
+  try {
+    const r = await api("/api/settings", { method: "PATCH", body: patch });
+    state.settings = r.settings;
+    applySettings();
+    if (!quiet) toast("Saved");
+    if (reload) loadArticles();
+    return true;
+  } catch (e) {
+    toast(e.message);
+    return false;
+  }
+}
+
+// field builders -------------------------------------------------------------------------
+function field(label, help, control) {
+  return h("div", { class: "field" },
+    h("div", {}, h("div", { class: "f-label" }, label), help ? h("div", { class: "f-help" }, help) : null),
+    h("div", { class: "f-ctl" }, control));
+}
+function fNum(key, label, help, { min, max, step = 1, suffix = "", reload = false }) {
+  const input = h("input", { type: "number", min, max, step, value: state.settings[key] });
+  input.addEventListener("change", async () => {
+    const v = Math.max(min, Math.min(max, Number(input.value) || min));
+    input.value = v;
+    await saveSetting({ [key]: v }, { reload });
+  });
+  return field(label, help, h("label", { class: "num-input" }, input, h("span", {}, suffix)));
+}
+function fSeg(key, label, help, options, { reload = false, after } = {}) {
+  const seg = h("div", { class: "seg" });
+  const paint = () => seg.querySelectorAll("button").forEach((b) => b.classList.toggle("active", b.dataset.v === String(state.settings[key])));
+  for (const [v, t] of options) {
+    seg.append(h("button", { "data-v": String(v), onclick: async () => {
+      if (await saveSetting({ [key]: v }, { reload })) { paint(); after?.(v); }
+    } }, t));
+  }
+  paint();
+  return field(label, help, seg);
+}
+function fSelect(key, label, help, options) {
+  const sel = h("select", { class: "input" }, ...options.map(([v, t]) => h("option", { value: v }, t)));
+  sel.value = state.settings[key];
+  sel.addEventListener("change", () => saveSetting({ [key]: sel.value }));
+  return field(label, help, sel);
+}
+function fToggle(key, label, help, { reload = false } = {}) {
+  const cb = h("input", { type: "checkbox" });
+  cb.checked = !!state.settings[key];
+  cb.addEventListener("change", () => saveSetting({ [key]: cb.checked }, { reload }));
+  return field(label, help, h("label", { class: "switch" }, cb, h("span")));
+}
+function fRange(key, label, help, { min, max, step, fmt, reload = false }) {
+  const out = h("span", { class: "range-val" }, fmt(state.settings[key]));
+  const r = h("input", { type: "range", min, max, step, value: state.settings[key] });
+  r.addEventListener("input", () => { out.textContent = fmt(Number(r.value)); });
+  r.addEventListener("change", () => saveSetting({ [key]: Number(r.value) }, { reload }));
+  return field(label, help, [r, out]);
+}
+
+async function loadAdmin() {
+  await Promise.all([loadMeta(), loadSettingsData()]);
+  showAdminSec(state.adminSec);
+}
+
+function showAdminSec(sec) {
+  state.adminSec = sec;
+  savePrefs();
+  $$("#admin-nav button").forEach((b) => b.classList.toggle("active", b.dataset.sec === sec));
+  $$(".admin-sec").forEach((el) => el.classList.toggle("hidden", el.dataset.sec !== sec));
+  ({ general: renderGeneral, alerts: renderAlerts, keywords: renderKeywordEditor, feeds: renderFeeds, lookups: renderLookups, data: renderData })[sec]?.();
+}
+$$("#admin-nav button").forEach((b) => b.addEventListener("click", () => showAdminSec(b.dataset.sec)));
+
+function renderGeneral() {
+  $("#f-fetch").replaceChildren(
+    fNum("refresh_minutes", "Fetch feeds every", "How often new articles are pulled while the app is running.", { min: 5, max: 720, suffix: "min" }),
+    fNum("retention_days", "Keep articles for", "Older articles are deleted. Starred ones and ones with notes are always kept.", { min: 7, max: 730, suffix: "days" }),
+  );
+  $("#f-start").replaceChildren(
+    fSelect("start_view", "Start view", "What the News tab shows when you open the app.",
+      [["all", "All articles"], ["high", "High priority"], ["matched", "Keyword matches"], ["kev", "CISA KEV"], ["starred", "Starred"]]),
+    fSeg("start_days", "Time window", null, [["1", "24h"], ["3", "3d"], ["7", "7d"], ["30", "30d"]]),
+    fSeg("start_sort", "Sort by", null, [["priority", "Priority"], ["newest", "Newest"]]),
+    fToggle("start_unread", "Unread only", "Start with only unread stories in the list."),
+  );
+  $("#f-reading").replaceChildren(
+    fToggle("mark_read_on_open", "Mark as read when opened", "Off: stories stay unread until you press M or “Mark read”."),
+    fToggle("group_duplicates", "Group duplicate stories", "Fold the same story from several sites into one row (default for the toggle on the News tab)."),
+    fRange("group_threshold", "Grouping sensitivity", "How similar two headlines must be to count as the same story. Stories that name the same CVE are always grouped.",
+      { min: 0.3, max: 0.8, step: 0.05, reload: true, fmt: (v) => (v < 0.42 ? "Aggressive" : v < 0.62 ? "Balanced" : "Strict") + ` (${Number(v).toFixed(2)})` }),
+    fNum("group_window_hours", "Grouping time window", "Only stories published this close together can be grouped.", { min: 6, max: 336, suffix: "hours", reload: true }),
+  );
+  $("#f-look").replaceChildren(
+    fSeg("theme", "Theme", "Auto follows your Mac's appearance. T switches it anywhere.", [["auto", "Auto"], ["dark", "Dark"], ["light", "Light"]], { after: (v) => applyTheme(v) }),
+  );
+}
+
+$("#reset-settings").addEventListener("click", async () => {
+  if (!confirm("Reset General, Alerts and Digest settings to their defaults? Keyword lists, feeds and your own lookups/tools stay.")) return;
+  const r = await api("/api/settings/reset", { method: "POST", body: {} });
+  state.settings = r.settings;
+  applySettings();
+  applyTheme(state.settings.theme);
+  showAdminSec(state.adminSec);
+  toast("Settings reset");
+});
+
+function renderAlerts() {
+  const perm = "Notification" in window ? Notification.permission : "unsupported";
+  const btn = h("button", { class: "btn small" + (state.notify ? "" : " primary"), onclick: async () => { $("#btn-notify").click(); setTimeout(renderAlerts, 400); } },
+    state.notify ? "Turn off" : "Turn on");
+  $("#f-alerts").replaceChildren(
+    field("Desktop alerts in this browser", perm === "denied" ? "Blocked by the browser: allow notifications for 127.0.0.1 in the browser's site settings." : state.notify ? "On. You'll get a notification for new matches below." : "Off. Same as the bell in the top bar.", btn),
+    fSeg("alert_min_priority", "Alert on keyword lists with priority", null, [[3, "High only"], [2, "High + Medium"]]),
+    fToggle("alert_on_kev", "Alert on CISA KEV CVEs", "New stories that mention a CVE from the Known Exploited Vulnerabilities catalog."),
+  );
+  $("#f-digest").replaceChildren(
+    fNum("digest_days", "Digest covers the last", null, { min: 1, max: 30, suffix: "days" }),
+    fSeg("digest_min_priority", "Include keyword lists with priority", "KEV CVEs are always included.", [[3, "High"], [2, "High + Medium"], [1, "All"]]),
+    field("Preview", null, h("button", { class: "btn small", onclick: () => $("#btn-digest").click() }, "Open digest")),
+  );
+}
+
+function renderLookups() {
+  const st = state.settings;
+  $("#f-ioc").replaceChildren(
+    fToggle("strict_article_domains", "Only defanged domains & URLs from articles",
+      "On: “Extract IOCs” only takes domains/URLs written as evil[.]com or hxxp://, which keeps news noise out. Off: every domain on the page (more noise). The Toolbox always takes everything."),
+  );
+  $("#lk-builtin").replaceChildren(...builtinServices().map((svc) => {
+    const on = !st.disabled_lookups.includes(svc.name);
+    const cb = h("input", { type: "checkbox" });
+    cb.checked = on;
+    cb.addEventListener("change", async () => {
+      const set = new Set(state.settings.disabled_lookups);
+      cb.checked ? set.delete(svc.name) : set.add(svc.name);
+      await saveSetting({ disabled_lookups: [...set] }, { quiet: true });
+      renderLookups();
+    });
+    return h("div", { class: `lk-item${on ? "" : " off"}` },
+      h("label", { class: "switch" }, cb, h("span")),
+      h("div", {}, h("div", { class: "lk-name" }, svc.name), h("div", { class: "lk-types" }, svc.types.map((t) => TYPE_LABELS[t] || t).join(", "))));
+  }));
+  $("#lk-types").replaceChildren(h("span", { class: "muted small" }, "Show for:"),
+    ...state.lookupTypes.map((t) => h("label", { class: "check" }, h("input", { type: "checkbox", name: "types", value: t }), TYPE_LABELS[t] || t)));
+  $("#lk-custom").replaceChildren(...st.custom_lookups.map((c, i) => h("div", { class: "custom-row" },
+    h("span", { class: "cn" }, c.name),
+    h("span", { class: "muted small" }, c.types.map((t) => TYPE_LABELS[t] || t).join(", ")),
+    h("span", { class: "cu" }, c.url),
+    h("button", { class: "btn small ghost danger", onclick: async () => {
+      await saveSetting({ custom_lookups: st.custom_lookups.filter((_, j) => j !== i) }, { quiet: true });
+      toast(`Removed ${c.name}`); renderLookups();
+    } }, "Remove"))));
+  if (!st.custom_lookups.length) $("#lk-custom").append(h("p", { class: "muted small" }, "None yet."));
+  $("#tool-custom").replaceChildren(...st.custom_tools.map((t, i) => h("div", { class: "custom-row" },
+    h("span", { class: "cn" }, t.n),
+    h("span", { class: "muted small" }, t.c),
+    h("span", { class: "cu" }, t.u),
+    h("button", { class: "btn small ghost danger", onclick: async () => {
+      await saveSetting({ custom_tools: st.custom_tools.filter((_, j) => j !== i) }, { quiet: true });
+      toast(`Removed ${t.n}`); renderLookups();
+    } }, "Remove"))));
+  if (!st.custom_tools.length) $("#tool-custom").append(h("p", { class: "muted small" }, "None yet."));
+}
+
+$("#lk-add").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const f = e.target;
+  const types = [...f.querySelectorAll("input[name=types]:checked")].map((x) => x.value);
+  if (!types.length) return toast("Pick at least one indicator type");
+  const item = { name: f.name.value.trim(), url: f.url.value.trim(), types };
+  if (await saveSetting({ custom_lookups: [...state.settings.custom_lookups, item] }, { quiet: true })) {
+    toast(`Added ${item.name}`); f.reset(); renderLookups();
+  }
+});
+$("#tool-add").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const item = Object.fromEntries(new FormData(e.target));
+  if (await saveSetting({ custom_tools: [...state.settings.custom_tools, item] }, { quiet: true })) {
+    toast(`Added ${item.n} to the Toolbox`); e.target.reset(); e.target.c.value = "My tools"; renderLookups();
+  }
+});
+
+async function renderData() {
+  const s = await api("/api/admin/stats");
+  const mb = (s.db_bytes / 1048576).toFixed(1);
+  const stat = (label, val, sub) => h("div", { class: "stat" }, h("div", { class: "s-label" }, label), h("div", { class: "s-val" }, val), h("div", { class: "s-sub" }, sub || ""));
+  $("#stats").replaceChildren(
+    stat("Articles", s.articles, `${s.unread} unread`),
+    stat("Starred", s.starred, `${s.notes} with notes`),
+    stat("Feeds", s.feeds_enabled, `${s.feeds} total` + (s.feed_errors ? ` · ${s.feed_errors} failing` : "")),
+    stat("Keyword lists", s.keyword_lists),
+    stat("KEV catalog", s.kev, `updated ${ago(s.kev_fetched)}`),
+    stat("Last fetch", ago(s.last_refresh), `every ${state.settings?.refresh_minutes ?? "?"} min`),
+    stat("Oldest article", s.oldest ? ago(s.oldest) : "–", `kept ${state.settings?.retention_days ?? "?"} days`),
+    stat("Database", `${mb} MB`, `${s.cached_fulltext} full texts cached`),
+  );
+  const action = (title, help, label, act, { danger = false, confirmText } = {}) => h("div", { class: "maint-row" },
+    h("div", { class: "m-text" }, h("div", { class: "m-title" }, title), h("div", { class: "m-help" }, help)),
+    h("button", { class: `btn small${danger ? " warn" : ""}`, onclick: async (e) => {
+      if (confirmText && !confirm(confirmText)) return;
+      e.target.disabled = true;
+      try {
+        if (typeof act === "function") await act();
+        else toast((await api("/api/admin/action", { method: "POST", body: { action: act } })).message);
+        await loadArticles(); renderData();
+      } catch (err) { toast(err.message); }
+      finally { e.target.disabled = false; }
+    } }, label));
+  $("#maint").replaceChildren(
+    action("Fetch feeds now", "Same as ↻ in the top bar.", "Fetch now", doRefresh),
+    action("Reload CISA KEV catalog", "Normally refreshed every 12 hours.", "Reload KEV", "refresh_kev"),
+    action("Re-download all feeds", "Ignore feed caches on the next fetch, e.g. after a feed was broken.", "Clear feed cache", "reset_feed_cache"),
+    action("Clear cached article text", "Full text saved by “Extract IOCs”. Frees space; it is fetched again when needed.", "Clear", "clear_fulltext"),
+    action("Compact database", "Reclaim disk space after deleting a lot.", "Compact", "vacuum"),
+    action("Mark everything as read", "Across all time windows and feeds.", "Mark all read", "mark_all_read", { confirmText: "Mark every stored article as read?" }),
+    action("Delete stored articles", "Removes all articles except starred ones and ones with notes. The next fetch brings current news back.", "Delete", "purge_unstarred",
+      { danger: true, confirmText: "Delete all articles except starred ones and ones with notes? This cannot be undone." }),
+  );
+}
+
+$("#import-file").addEventListener("change", async (e) => {
+  const file = e.target.files[0];
+  e.target.value = "";
+  if (!file) return;
+  try {
+    const data = JSON.parse(await file.text());
+    data.replace_keyword_lists = $("#import-replace").checked;
+    if (data.replace_keyword_lists && !confirm("Replace all your keyword lists with the ones in this file?")) return;
+    const r = await api("/api/admin/import", { method: "POST", body: data });
+    toast(`Imported: ${r.added_feeds} new feeds, ${r.added_lists} new and ${r.updated_lists} updated keyword lists`);
+    await loadAdmin();
+    loadArticles();
+  } catch (err) { toast(`Import failed: ${err.message}`); }
+});
+
+function renderKeywordEditor() {
+  $("#kl-editor").replaceChildren(...state.lists.map(klCard));
+}
+
+function klCard(l) {
+  const name = h("input", { class: "input grow name", value: l.name });
+  const color = h("input", { type: "color", value: l.color, title: "Colour" });
+  const prio = h("select", { class: "input" }, ...[[3, "High"], [2, "Medium"], [1, "Low"]].map(([v, t]) => h("option", { value: v }, t)));
+  prio.value = l.priority;
+  const enabled = h("input", { type: "checkbox" });
+  enabled.checked = l.enabled;
+  const terms = h("textarea", { class: "input", spellcheck: "false" });
+  terms.value = l.terms.join("\n");
+  const preview = h("div", { class: "preview" });
+  const card = h("div", { class: `kl${l.enabled ? "" : " off"}`, style: `--c:${l.color}` },
+    h("div", { class: "row" }, color, name),
+    h("div", { class: "row" },
+      h("label", { class: "switch" }, "Priority", prio),
+      h("label", { class: "switch" }, enabled, h("span"), "Enabled"),
+      h("span", { class: "spacer" }),
+      h("span", { class: "muted small" }, `${l.terms.length} terms`)),
+    terms,
+    h("div", { class: "row" },
+      h("button", { class: "btn small primary", onclick: save }, "Save"),
+      h("button", { class: "btn small", onclick: test }, "Test on last 7 days"),
+      h("span", { class: "spacer" }),
+      h("button", { class: "btn small ghost danger", onclick: del }, "Delete")),
+    preview);
+  color.addEventListener("input", () => card.style.setProperty("--c", color.value));
+  terms.addEventListener("keydown", (e) => { if (e.key === "s" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); save(); } });
+
+  async function save() {
+    await api(`/api/keywords/${l.id}`, { method: "PATCH", body: { name: name.value, color: color.value, priority: Number(prio.value), enabled: enabled.checked, terms: terms.value } });
+    toast(`Saved “${name.value}”`);
+    await loadMeta();
+    renderKeywordEditor();
+    loadArticles();
+  }
+  async function test() {
+    const r = await api("/api/keywords/test", { method: "POST", body: { terms: terms.value, days: 7 } });
+    preview.replaceChildren(h("div", {}, h("strong", {}, `${r.count} stories`), " in the last 7 days would match"),
+      ...r.sample.map((s) => h("div", {}, "· ", s.title, h("span", { class: "muted" }, ` — ${s.source}: ${s.words.join(", ")}`))));
+  }
+  async function del() {
+    if (!confirm(`Delete the keyword list “${l.name}”?`)) return;
+    await api(`/api/keywords/${l.id}`, { method: "DELETE" });
+    await loadMeta();
+    renderKeywordEditor();
+    loadArticles();
+  }
+  return card;
+}
+
+$("#kl-add").addEventListener("click", async () => {
+  const colors = ["#ffc81f", "#f25607", "#850aff", "#3d8bfd", "#14b8a6", "#ff813e"];
+  await api("/api/keywords", { method: "POST", body: { name: "New list", color: colors[state.lists.length % colors.length], priority: 2, terms: [] } });
+  await loadMeta();
+  renderKeywordEditor();
+  $("#kl-editor").lastElementChild?.querySelector("input.name")?.select();
+});
+
+function renderFeeds() {
+  const cats = [...new Set(state.feeds.map((f) => f.category))].sort();
+  const errs = state.feeds.filter((f) => f.enabled && f.last_status === "error").length;
+  $("#feed-summary").textContent = `${state.feeds.filter((f) => f.enabled).length} active · ${state.feeds.length} total` + (errs ? ` · ${errs} with errors` : "");
+  $("#cat-options").replaceChildren(...cats.map((c) => h("option", { value: c })));
+  $("#feed-rows").replaceChildren(...state.feeds.map((f) => {
+    const on = h("input", { type: "checkbox" });
+    on.checked = f.enabled;
+    on.addEventListener("change", async () => { await api(`/api/feeds/${f.id}`, { method: "PATCH", body: { enabled: on.checked } }); await loadMeta(); loadArticles(); });
+    const cat = h("input", { class: "input", value: f.category, list: "cat-options" });
+    cat.addEventListener("change", async () => { await api(`/api/feeds/${f.id}`, { method: "PATCH", body: { category: cat.value } }); await loadMeta(); });
+    const st = f.last_status || "pending";
+    return h("tr", {},
+      h("td", {}, h("label", { class: "switch" }, on, h("span"))),
+      h("td", {}, ext(f.url, f.name)),
+      h("td", {}, cat),
+      h("td", { class: "num" }, String(f.articles)),
+      h("td", { title: f.last_fetch || "" }, ago(f.last_fetch)),
+      h("td", { title: f.last_error || "" }, h("span", { class: `st ${st === "error" ? "err" : st === "pending" ? "pending" : ""}` }, st === "error" ? f.last_error : st)),
+      h("td", {}, h("button", { class: "btn small ghost danger", onclick: async () => {
+        if (!confirm(`Remove feed “${f.name}” and its ${f.articles} stored articles?`)) return;
+        await api(`/api/feeds/${f.id}`, { method: "DELETE" }); await loadMeta(); renderFeeds(); loadArticles();
+      } }, "Remove")));
+  }));
+}
+
+$("#feed-add").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const fd = new FormData(e.target);
+  const btn = e.target.querySelector("button");
+  btn.disabled = true; btn.textContent = "Adding…";
+  try {
+    const r = await api("/api/feeds", { method: "POST", body: Object.fromEntries(fd) });
+    const err = r.result.errors?.[0];
+    toast(err ? `Added, but fetching failed: ${err.error}` : `Feed added · ${r.result.new} articles`);
+    e.target.reset();
+    e.target.category.value = "News";
+    await loadMeta(); renderFeeds(); loadArticles();
+  } catch (err) { toast(err.message); }
+  finally { btn.disabled = false; btn.textContent = "Add feed"; }
+});
+
+// ---------- boot -------------------------------------------------------------------
+updateNotifyButton();
+renderDetail(null);
+try {
+  const r = await api("/api/settings");
+  state.settings = r.settings;
+  state.lookupTypes = r.lookup_types;
+  applySettings({ initial: true });
+} catch { renderTools(); }
+await loadMeta();
+await loadArticles({ keepSelection: false });
+await pollStatus();
+setInterval(pollStatus, 60_000);

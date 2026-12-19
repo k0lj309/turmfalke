@@ -1,0 +1,147 @@
+"""SQLite storage. One file, no ORM: the schema is small."""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+import threading
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Iterator
+
+from .defaults import DEFAULT_FEEDS, DEFAULT_KEYWORD_LISTS
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS feeds (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    url TEXT NOT NULL UNIQUE,
+    category TEXT NOT NULL DEFAULT 'News',
+    enabled INTEGER NOT NULL DEFAULT 1,
+    etag TEXT,
+    last_modified TEXT,
+    last_fetch TEXT,
+    last_status TEXT,
+    last_error TEXT
+);
+CREATE TABLE IF NOT EXISTS articles (
+    id TEXT PRIMARY KEY,
+    feed_id INTEGER NOT NULL REFERENCES feeds(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    link TEXT NOT NULL,
+    summary TEXT NOT NULL DEFAULT '',
+    published TEXT NOT NULL,
+    fetched TEXT NOT NULL,
+    read INTEGER NOT NULL DEFAULT 0,
+    starred INTEGER NOT NULL DEFAULT 0,
+    note TEXT NOT NULL DEFAULT '',
+    content TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_articles_published ON articles(published);
+CREATE INDEX IF NOT EXISTS idx_articles_feed ON articles(feed_id);
+CREATE TABLE IF NOT EXISTS keyword_lists (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    color TEXT NOT NULL DEFAULT '#3b82f6',
+    priority INTEGER NOT NULL DEFAULT 2,
+    terms TEXT NOT NULL DEFAULT '[]',
+    enabled INTEGER NOT NULL DEFAULT 1,
+    position INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS kev (
+    cve TEXT PRIMARY KEY,
+    vendor TEXT,
+    product TEXT,
+    name TEXT,
+    date_added TEXT,
+    due_date TEXT,
+    ransomware TEXT
+);
+CREATE TABLE IF NOT EXISTS epss (
+    cve TEXT PRIMARY KEY,
+    score REAL,
+    percentile REAL,
+    fetched TEXT
+);
+CREATE TABLE IF NOT EXISTS meta (
+    key TEXT PRIMARY KEY,
+    value TEXT
+);
+"""
+
+
+class Database:
+    """Thin wrapper around one sqlite3 connection shared across threads."""
+
+    def __init__(self, path: Path | str):
+        self.path = str(path)
+        if self.path != ":memory:":
+            Path(self.path).parent.mkdir(parents=True, exist_ok=True)
+        self._conn = sqlite3.connect(self.path, check_same_thread=False)
+        self._conn.row_factory = sqlite3.Row
+        self._conn.execute("PRAGMA foreign_keys = ON")
+        self._conn.execute("PRAGMA journal_mode = WAL")
+        self._lock = threading.RLock()
+        with self.tx() as c:
+            c.executescript(SCHEMA)
+        self._seed()
+
+    @contextmanager
+    def tx(self) -> Iterator[sqlite3.Connection]:
+        with self._lock:
+            try:
+                yield self._conn
+                self._conn.commit()
+            except Exception:
+                self._conn.rollback()
+                raise
+
+    def query(self, sql: str, params: tuple | list = ()) -> list[sqlite3.Row]:
+        with self._lock:
+            return self._conn.execute(sql, params).fetchall()
+
+    def one(self, sql: str, params: tuple | list = ()) -> sqlite3.Row | None:
+        with self._lock:
+            return self._conn.execute(sql, params).fetchone()
+
+    # --- meta -------------------------------------------------------------
+    def get_meta(self, key: str) -> str | None:
+        row = self.one("SELECT value FROM meta WHERE key = ?", (key,))
+        return row["value"] if row else None
+
+    def set_meta(self, key: str, value: str) -> None:
+        with self.tx() as c:
+            c.execute(
+                "INSERT INTO meta(key, value) VALUES(?, ?) "
+                "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                (key, value),
+            )
+
+    # --- seed -------------------------------------------------------------
+    def _migrate_palette(self) -> None:
+        if self.get_meta("palette_v2"):
+            return
+        mapping = {"#ef4444": "#d22a2f", "#f97316": "#f25607", "#eab308": "#ffc81f",
+                   "#a855f7": "#850aff", "#3b82f6": "#3d8bfd", "#22c55e": "#84b83a"}
+        with self.tx() as c:
+            for old, new in mapping.items():
+                c.execute("UPDATE keyword_lists SET color = ? WHERE lower(color) = ?", (new, old))
+        self.set_meta("palette_v2", "1")
+
+    def _seed(self) -> None:
+        if self.get_meta("seeded"):
+            self._migrate_palette()
+            return
+        with self.tx() as c:
+            for name, url, category, enabled in DEFAULT_FEEDS:
+                c.execute(
+                    "INSERT OR IGNORE INTO feeds(name, url, category, enabled) VALUES(?,?,?,?)",
+                    (name, url, category, int(enabled)),
+                )
+            for pos, (name, color, prio, terms) in enumerate(DEFAULT_KEYWORD_LISTS):
+                c.execute(
+                    "INSERT INTO keyword_lists(name, color, priority, terms, position) VALUES(?,?,?,?,?)",
+                    (name, color, prio, json.dumps(terms), pos),
+                )
+        self.set_meta("seeded", "1")
+        self.set_meta("palette_v2", "1")
