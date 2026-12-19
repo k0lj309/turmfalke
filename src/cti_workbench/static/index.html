@@ -9,6 +9,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
 <meta name="apple-mobile-web-app-title" content="CTI">
 <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
+<link rel="icon" href="/static/logo.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/static/icon-180.png">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'">
 <title>CTI Workbench</title>
@@ -18,25 +19,25 @@
 </head>
 <body>
 <header class="topbar">
-  <div class="brand"><span class="logo" aria-hidden="true"></span>CTI Workbench</div>
+  <div class="brand"><img class="logo" src="/static/logo.svg" alt="" width="24" height="24">CTI Workbench</div>
   <nav class="tabs" role="tablist">
     <button class="tab active" data-tab="news" role="tab">News <span class="pill" id="tab-unread"></span></button>
     <button class="tab" data-tab="trends" role="tab">Trends</button>
     <button class="tab" data-tab="settings" role="tab">Admin</button>
   </nav>
   <form id="quick-lookup" class="quick" autocomplete="off">
-    <span class="quick-icon" aria-hidden="true">⌕</span>
+    <span class="quick-icon"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#search"/></svg></span>
     <input id="quick-input" type="text" placeholder="Look up IP, domain, hash, CVE…" spellcheck="false">
     <span class="kbd">L</span>
   </form>
   <div class="status">
     <span id="status-dot" class="sdot"></span>
     <span id="status-text" class="muted">…</span>
-    <button id="btn-lookup" class="icon-btn" title="Look up indicators (L)">⌕</button>
-    <button id="btn-refresh" class="icon-btn" title="Fetch all feeds now (R)">↻</button>
-    <button id="btn-notify" class="icon-btn" title="Desktop alerts for new high-priority matches">🔕</button>
-    <button id="btn-theme" class="icon-btn" title="Light / dark theme (T)">◐</button>
-    <button id="btn-help" class="icon-btn" title="Keyboard shortcuts (?)">?</button>
+    <button id="btn-lookup" class="icon-btn" title="Look up indicators (L)" aria-label="Look up indicators"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#search"/></svg></button>
+    <button id="btn-refresh" class="icon-btn" title="Fetch all feeds now (R)" aria-label="Fetch all feeds now"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#refresh"/></svg></button>
+    <button id="btn-notify" class="icon-btn" title="Desktop alerts for new high-priority matches" aria-label="Desktop alerts"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#bell-off"/></svg></button>
+    <button id="btn-theme" class="icon-btn" title="Light / dark theme (T)" aria-label="Light or dark theme"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#contrast"/></svg></button>
+    <button id="btn-help" class="icon-btn" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#help"/></svg></button>
   </div>
 </header>
 
@@ -65,9 +66,9 @@
   <section class="listpane">
     <div id="kpis" class="kpis"></div>
     <div class="toolbar">
-      <button class="icon-btn only-compact" id="btn-filters" title="Views & filters">☰</button>
+      <button class="icon-btn only-compact" id="btn-filters" title="Views & filters" aria-label="Views and filters"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#filter"/></svg></button>
       <div class="search">
-        <span class="quick-icon" aria-hidden="true">⌕</span>
+        <span class="quick-icon"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#search"/></svg></span>
         <input id="search" type="search" placeholder="Search titles, summaries, notes" spellcheck="false">
         <span class="kbd">/</span>
       </div>
@@ -83,7 +84,7 @@
       <label class="switch" title="Fold the same story from several sites into one row"><input type="checkbox" id="group" checked><span></span>Group duplicates</label>
       <span class="spacer"></span>
       <span id="list-count" class="muted"></span>
-      <button id="btn-markall" class="btn small ghost" title="Mark everything shown as read (Shift+A)">✓ Mark all read</button>
+      <button id="btn-markall" class="btn small ghost" title="Mark everything shown as read (Shift+A)"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#check-all"/></svg>Mark all read</button>
       <button id="btn-digest" class="btn small" title="Markdown summary of the matches">Digest</button>
     </div>
     <ul id="articles" class="articles" tabindex="0"></ul>
@@ -100,7 +101,7 @@
         <button data-v="mentions">What's trending</button><button data-v="ransomware">Ransomware victims</button>
       </div>
       <span class="spacer"></span>
-      <div class="search compact"><span class="quick-icon" aria-hidden="true">⌕</span><input id="tr-search" type="search" placeholder="Find actor, malware, vendor…" list="tr-entities" autocomplete="off"></div>
+      <div class="search compact"><span class="quick-icon"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#search"/></svg></span><input id="tr-search" type="search" placeholder="Find actor, malware, vendor…" list="tr-entities" autocomplete="off"></div>
       <datalist id="tr-entities"></datalist>
     </div>
     <div id="tr-mentions"></div>
@@ -114,13 +115,13 @@
 <main id="tab-settings" class="tabpanel admin hidden">
   <nav class="admin-nav" id="admin-nav">
     <div class="side-title">Admin</div>
-    <button data-sec="general"><span class="icon">⚙</span>General</button>
-    <button data-sec="alerts"><span class="icon">◉</span>Alerts &amp; digest</button>
-    <button data-sec="keywords"><span class="icon">◆</span>Keyword lists</button>
-    <button data-sec="feeds"><span class="icon">≋</span>Feeds</button>
-    <button data-sec="lookups"><span class="icon">⌕</span>Lookups</button>
-    <button data-sec="phone"><span class="icon">▯</span>Phone access</button>
-    <button data-sec="data"><span class="icon">▤</span>Data &amp; backup</button>
+    <button data-sec="general"><span class="icon"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#settings"/></svg></span>General</button>
+    <button data-sec="alerts"><span class="icon"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#bell"/></svg></span>Alerts &amp; digest</button>
+    <button data-sec="keywords"><span class="icon"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#tag"/></svg></span>Keyword lists</button>
+    <button data-sec="feeds"><span class="icon"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#rss"/></svg></span>Feeds</button>
+    <button data-sec="lookups"><span class="icon"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#search"/></svg></span>Lookups</button>
+    <button data-sec="phone"><span class="icon"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#phone"/></svg></span>Phone access</button>
+    <button data-sec="data"><span class="icon"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#database"/></svg></span>Data &amp; backup</button>
     <div class="admin-foot muted small">Changes save automatically.</div>
   </nav>
 
@@ -222,7 +223,7 @@
 
 <div id="modal" class="modal hidden" role="dialog" aria-modal="true">
   <div class="modal-box">
-    <div class="card-head"><h2 id="modal-title"></h2><span class="spacer"></span><button class="icon-btn" id="modal-close" title="Close (Esc)">✕</button></div>
+    <div class="card-head"><h2 id="modal-title"></h2><span class="spacer"></span><button class="icon-btn" id="modal-close" title="Close (Esc)" aria-label="Close"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#x"/></svg></button></div>
     <div id="modal-body"></div>
   </div>
 </div>

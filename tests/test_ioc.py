@@ -44,3 +44,9 @@ def test_html_to_text_skips_scripts():
     html = "<html><script>var x='1.2.3.4'</script><p>Hello <b>world</b></p><p>Next</p></html>"
     t = html_to_text(html)
     assert "1.2.3.4" not in t and "Hello world" in t and "Next" in t
+
+
+def test_strip_emoji_from_feed_text():
+    from cti_workbench.fetcher import strip_emoji
+    assert strip_emoji("\U0001F3F4\u200D\u2620\uFE0F Falcon has just published a new victim : Acme") == "Falcon has just published a new victim : Acme"
+    assert strip_emoji("Patch now \U0001F6A8 CVE-2026-1 \u2013 ünïcode stays") == "Patch now CVE-2026-1 \u2013 ünïcode stays"

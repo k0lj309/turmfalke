@@ -17,7 +17,7 @@ A personal, local helper for daily threat-intel work: monitoring and trends, in 
 
 It runs only on your machine (`127.0.0.1`), uses only public sources, and stores everything in one SQLite file in `data/`. Every article you open also shows the actors, malware and vendors it mentions; click one to open its profile.
 
-**Look up indicators** from anywhere: type or paste into the box in the top bar (or press `L`; on iPad portrait and iPhone tap ⌕). One indicator or a whole report, email or log works. You get every IP, domain, URL, hash, CVE, ATT&CK ID, ASN and email in it, defanged ones included, each with one-click links to VirusTotal, urlscan, Shodan and other services, plus copy and copy-defanged.
+**Look up indicators** from anywhere: type or paste into the box in the top bar (or press `L`; on iPad portrait and iPhone tap the search icon). One indicator or a whole report, email or log works. You get every IP, domain, URL, hash, CVE, ATT&CK ID, ASN and email in it, defanged ones included, each with one-click links to VirusTotal, urlscan, Shodan and other services, plus copy and copy-defanged.
 
 ## Start
 
@@ -39,7 +39,7 @@ Options: `--port 8765`, `--no-browser`, `--db path/to/file.db`, `--refresh-minut
 5. **Digest** gives you Markdown of the day's matches, ready to paste into Teams, Slack or email.
 6. **Shift+A** marks the rest as read.
 
-Turn on **🔔 Alerts** to get a desktop notification when a new HIGH-priority match or KEV CVE comes in. This works while the tab is open.
+Turn on **Alerts** (the bell icon) to get a desktop notification when a new HIGH-priority match or KEV CVE comes in. This works while the tab is open.
 
 Press `?` in the app to see all keyboard shortcuts.
 
@@ -47,8 +47,8 @@ Press `?` in the app to see all keyboard shortcuts.
 
 The layout adapts to the screen:
 
-- **iPhone**: tabs at the bottom, filters in a ☰ drawer, articles full screen with a Back button. Turned sideways, the list header scrolls away to leave room for articles.
-- **iPad** (portrait, landscape and Split View): the list and the article sit side by side, filters open from ☰, and actor profiles slide in from the right (tap beside one to close it). On the large iPad Pro in landscape you get the full desktop layout. Buttons are larger on touch screens, and with a keyboard all shortcuts work.
+- **iPhone**: tabs at the bottom, filters in a drawer (the filter icon), articles full screen with a Back button. Turned sideways, the list header scrolls away to leave room for articles.
+- **iPad** (portrait, landscape and Split View): the list and the article sit side by side, filters open from the filter icon, and actor profiles slide in from the right (tap beside one to close it). On the large iPad Pro in landscape you get the full desktop layout. Buttons are larger on touch screens, and with a keyboard all shortcuts work.
 
 To set it up:
 

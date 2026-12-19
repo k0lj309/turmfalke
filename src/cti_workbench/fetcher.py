@@ -60,6 +60,14 @@ def article_id(link: str, guid: str | None) -> str:
     return hashlib.sha1((guid or link).encode("utf-8", "ignore")).hexdigest()[:20]
 
 
+# Pictographs, flags and their joiners (e.g. the pirate flag ransomware.live puts in every title)
+_EMOJI_RE = re.compile("[\U0001F000-\U0001FAFF\u2600-\u27BF\u2B00-\u2BFF\u200D\uFE0F\U000E0020-\U000E007F]+")
+
+
+def strip_emoji(text: str) -> str:
+    return re.sub(r"[ \t]{2,}", " ", _EMOJI_RE.sub("", text)).strip()
+
+
 def parse_feed(content: bytes, feed_id: int, max_age_days: int = 60) -> list[tuple]:
     """Parse feed bytes into rows for the articles table."""
     parsed = feedparser.parse(content)
@@ -68,7 +76,7 @@ def parse_feed(content: bytes, feed_id: int, max_age_days: int = 60) -> list[tup
     rows = []
     for e in parsed.entries:
         link = (e.get("link") or "").strip()
-        title = re.sub(r"\s+", " ", html_to_text(e.get("title") or "")).strip()
+        title = re.sub(r"\s+", " ", strip_emoji(html_to_text(e.get("title") or ""))).strip()
         if not link or not title or urlparse(link).scheme not in ("http", "https"):
             continue
         ts = _entry_time(e) or datetime.now(timezone.utc)
@@ -82,7 +90,7 @@ def parse_feed(content: bytes, feed_id: int, max_age_days: int = 60) -> list[tup
                 feed_id,
                 title[:500],
                 link,
-                _clean_summary(e),
+                strip_emoji(_clean_summary(e)),
                 ts.replace(microsecond=0).isoformat(),
                 fetched,
             )

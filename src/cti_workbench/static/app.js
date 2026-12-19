@@ -1,6 +1,6 @@
 import { TYPE_LABELS, lookupLinks, lookupConfig, builtinServices } from "./tools.js";
 
-import { h, $, $$, safeUrl, ext, tag, api, ago, fmtDate, escapeRe, toast, copy, modal, closeModal } from "./util.js";
+import { h, $, $$, safeUrl, ext, tag, api, ago, fmtDate, escapeRe, toast, copy, modal, closeModal, icon, setIcon } from "./util.js";
 import { initTrends } from "./trends.js";
 
 const isPhone = () => matchMedia("(max-width: 700px), (max-height: 500px) and (pointer: coarse)").matches;
@@ -85,12 +85,12 @@ $("#btn-theme").addEventListener("click", toggleTheme);
 
 // ---------- sidebar & KPIs -------------------------------------------------------
 const VIEWS = [
-  ["all", "All articles", "◎"],
-  ["high", "High priority", "▲"],
-  ["matched", "Keyword matches", "◆"],
-  ["kev", "CISA KEV", "!"],
-  ["starred", "Starred", "★"],
-  ["unmatched", "No match", "○"],
+  ["all", "All articles", "inbox"],
+  ["high", "High priority", "alert"],
+  ["matched", "Keyword matches", "tag"],
+  ["kev", "CISA KEV", "shield"],
+  ["starred", "Starred", "star"],
+  ["unmatched", "No match", "circle-dashed"],
 ];
 
 function countEl(key) {
@@ -103,9 +103,9 @@ function countEl(key) {
 
 function renderSidebar() {
   $("#views").replaceChildren(
-    ...VIEWS.map(([key, label, icon]) =>
+    ...VIEWS.map(([key, label, glyph]) =>
       h("li", { class: state.view === key ? "active" : "", onclick: () => setView(key) },
-        h("span", { class: "icon" }, icon), h("span", { class: "label" }, label), countEl(key))
+        h("span", { class: "icon" }, icon(glyph)), h("span", { class: "label" }, label), countEl(key))
     )
   );
   const prioLabel = { 3: "HIGH", 2: "MED", 1: "LOW" };
@@ -219,7 +219,7 @@ function sectionHead(key, n) {
 function rowFor(it, idx) {
   const top = it.matches[0];
   const barColor = it.kev.length ? "#d22a2f" : top ? top.color : "transparent";
-  const star = h("button", { class: "star" + (it.starred ? " on" : ""), title: "Star (S)", onclick: (e) => { e.stopPropagation(); toggleStar(idx); } }, it.starred ? "★" : "☆");
+  const star = h("button", { class: "star" + (it.starred ? " on" : ""), title: "Star (S)", onclick: (e) => { e.stopPropagation(); toggleStar(idx); } }, icon("star"));
   return h("li", { class: `art${it.read ? " read" : ""}${idx === state.sel ? " sel" : ""}`, "data-idx": idx, onclick: () => select(idx) },
     h("div", { class: "bar", style: `background:${barColor}` }),
     h("div", {},
@@ -231,7 +231,7 @@ function rowFor(it, idx) {
         it.kev.length ? h("span", { class: "tag kev", title: it.kev.join(", ") }, h("span", { class: "d" }), it.kev.length === 1 ? `KEV ${it.kev[0]}` : `KEV × ${it.kev.length}`) : null,
         ...it.matches.map((m) => tag(m.color, m.name, m.words.join(", "))),
         it.dupes.length ? h("span", { class: "tag outline", title: it.dupes.map((d) => d.source).join(", ") }, `+${it.dupes.length} source${it.dupes.length > 1 ? "s" : ""}`) : null,
-        it.note ? h("span", { title: it.note }, "✎ note") : null)),
+        it.note ? h("span", { class: "has-note", title: it.note }, icon("pencil"), "note") : null)),
     star);
 }
 
@@ -317,7 +317,7 @@ function highlight(text, words) {
 function emptyDetail() {
   const keys = [["J", "K", "next / previous"], ["O", null, "open article"], ["S", null, "star"], ["E", null, "extract IOCs"], ["L", null, "look up an indicator"], ["?", null, "all shortcuts"]];
   return h("div", { class: "empty" },
-    h("div", { class: "glyph" }, "◆"),
+    h("div", { class: "glyph" }, icon("scope")),
     h("div", { class: "big" }, "Select a story to read"),
     h("div", { class: "keys" }, ...keys.flatMap(([a, b, d]) => [
       h("span", {}, h("span", { class: "kbd" }, a), b ? [" ", h("span", { class: "kbd" }, b)] : null),
@@ -329,15 +329,15 @@ function renderActionbar(it) {
   if (!bar) return;
   const idx = state.items.indexOf(it);
   bar.replaceChildren(
-    h("button", { class: "btn small ghost only-mobile", onclick: closeDetail }, "← Back"),
-    ext(it.link, "Open article ↗", "btn small primary"),
-    h("button", { class: "btn small ghost", onclick: () => toggleStar(idx), title: "S" }, it.starred ? "★ Starred" : "☆ Star"),
+    h("button", { class: "btn small ghost only-mobile", onclick: closeDetail }, icon("arrow-left"), "Back"),
+    ext(it.link, ["Open article", icon("external")], "btn small primary"),
+    h("button", { class: "btn small ghost", onclick: () => toggleStar(idx), title: "S" }, icon("star", it.starred ? "filled" : ""), it.starred ? "Starred" : "Star"),
     h("button", { class: "btn small ghost", onclick: () => setRead(idx, !it.read).then(() => renderActionbar(it)), title: "M" }, it.read ? "Mark unread" : "Mark read"),
     h("button", { class: "btn small ghost", onclick: () => copy(`${it.title}\n${it.link}`, "Title + link copied") }, "Copy link"),
     h("span", { class: "spacer" }),
-    h("button", { class: "icon-btn", title: "Previous (K)", onclick: () => select(state.sel - 1, { scroll: true }) }, "↑"),
-    h("button", { class: "icon-btn", title: "Next (J)", onclick: () => select(state.sel + 1, { scroll: true }) }, "↓"),
-    h("button", { class: "icon-btn", title: "Close (Esc)", onclick: closeDetail }, "✕"),
+    h("button", { class: "icon-btn", title: "Previous (K)", "aria-label": "Previous story", onclick: () => select(state.sel - 1, { scroll: true }) }, icon("chevron-up")),
+    h("button", { class: "icon-btn", title: "Next (J)", "aria-label": "Next story", onclick: () => select(state.sel + 1, { scroll: true }) }, icon("chevron-down")),
+    h("button", { class: "icon-btn", title: "Close (Esc)", "aria-label": "Close", onclick: closeDetail }, icon("x")),
   );
 }
 
@@ -472,7 +472,7 @@ function renderIocs(box, iocs, kev = {}) {
         h("span", { class: "val" }, v),
         type === "cve" && kev[v] ? h("span", { class: "tag solid-kev", title: `${kev[v].vendor} ${kev[v].product}, added ${kev[v].date_added}` }, "KEV") : null,
         type === "cve" ? h("span", { class: "epss", "data-cve": v }) : null,
-        h("button", { class: "btn small ghost cp", title: "Copy", onclick: () => copy(defangable ? defangValue(v) : v, "Copied" + (defangable ? " (defanged)" : "")) }, "⧉"),
+        h("button", { class: "btn small ghost cp", title: "Copy", onclick: () => copy(defangable ? defangValue(v) : v, "Copied" + (defangable ? " (defanged)" : "")) }, icon("copy")),
         h("span", { class: "spacer" }),
         ...lookupLinks(type, v).map(([n, u]) => ext(u, n, "lk"))));
     }
@@ -532,7 +532,7 @@ $("#btn-digest").addEventListener("click", async () => {
     h("pre", { class: "mono" }, md)));
 });
 
-// ---------- lookup (top bar, or the ⌕ button on iPad and iPhone) ------------------
+// ---------- lookup (top bar, or the search button on iPad and iPhone) -------------
 // Paste one indicator or a whole report/email/log: every indicator with its lookup links.
 async function openLookup(text = "") {
   const input = h("textarea", { class: "input mono", rows: 4, placeholder: "Paste an indicator, or a whole report, email or log…\ne.g. 185.220.101[.]4, hxxps://login-micros0ft[.]com/x, CVE-2024-3400" });
@@ -593,7 +593,7 @@ $("#btn-refresh").addEventListener("click", doRefresh);
 
 function updateNotifyButton() {
   const b = $("#btn-notify");
-  b.textContent = state.notify ? "🔔" : "🔕";
+  setIcon(b, state.notify ? "bell" : "bell-off");
   b.classList.toggle("on", state.notify);
   b.title = state.notify ? "Desktop alerts ON for new high-priority matches (click to turn off)" : "Desktop alerts off (click to turn on)";
 }
@@ -994,7 +994,7 @@ async function renderData() {
       finally { e.target.disabled = false; }
     } }, label));
   $("#maint").replaceChildren(
-    action("Fetch feeds now", "Same as ↻ in the top bar.", "Fetch now", doRefresh),
+    action("Fetch feeds now", "Same as the refresh button in the top bar.", "Fetch now", doRefresh),
     action("Reload CISA KEV catalog", "Normally refreshed every 12 hours.", "Reload KEV", "refresh_kev"),
     action("Re-download all feeds", "Ignore feed caches on the next fetch, e.g. after a feed was broken.", "Clear feed cache", "reset_feed_cache"),
     action("Clear cached article text", "Full text saved by “Extract IOCs”. Frees space; it is fetched again when needed.", "Clear", "clear_fulltext"),

@@ -75,3 +75,18 @@ export function modal(title, body) {
 }
 export const closeModal = () => $("#modal").classList.add("hidden");
 
+
+// Icons come from one SVG sprite (static/icons.svg), drawn with currentColor.
+const SVG_NS = "http://www.w3.org/2000/svg";
+export function icon(name, cls = "") {
+  const svg = document.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("class", `ic ${cls}`.trim());
+  svg.setAttribute("aria-hidden", "true");
+  const use = document.createElementNS(SVG_NS, "use");
+  use.setAttribute("href", `/static/icons.svg#${name}`);
+  svg.append(use);
+  return svg;
+}
+export function setIcon(el, name) {
+  el.querySelector("use")?.setAttribute("href", `/static/icons.svg#${name}`);
+}
