@@ -23,6 +23,7 @@
   <nav class="tabs" role="tablist">
     <button class="tab active" data-tab="news" role="tab">News <span class="pill" id="tab-unread"></span></button>
     <button class="tab" data-tab="trends" role="tab">Trends</button>
+    <button class="tab" data-tab="watches" role="tab">Watches <span class="pill" id="tab-watch-unread"></span></button>
     <button class="tab" data-tab="settings" role="tab">Admin</button>
   </nav>
   <form id="quick-lookup" class="quick" autocomplete="off">
@@ -35,7 +36,7 @@
     <span id="status-text" class="muted">…</span>
     <button id="btn-lookup" class="icon-btn" title="Look up indicators (L)" aria-label="Look up indicators"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#search"/></svg></button>
     <button id="btn-refresh" class="icon-btn" title="Fetch all feeds now (R)" aria-label="Fetch all feeds now"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#refresh"/></svg></button>
-    <button id="btn-notify" class="icon-btn" title="Desktop alerts for new high-priority matches" aria-label="Desktop alerts"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#bell-off"/></svg></button>
+    <button id="btn-notify" class="icon-btn" title="Desktop alerts for new high-priority matches and watch alerts" aria-label="Desktop alerts"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#bell-off"/></svg></button>
     <button id="btn-theme" class="icon-btn" title="Light / dark theme (T)" aria-label="Light or dark theme"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#contrast"/></svg></button>
     <button id="btn-help" class="icon-btn" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#help"/></svg></button>
   </div>
@@ -85,6 +86,7 @@
       <span class="spacer"></span>
       <span id="list-count" class="muted"></span>
       <button id="btn-markall" class="btn small ghost" title="Mark everything shown as read (Shift+A)"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#check-all"/></svg>Mark all read</button>
+      <button id="btn-watch" class="btn small ghost" title="Watch this search: alerts for new matches"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#bell"/></svg>Watch</button>
       <button id="btn-digest" class="btn small" title="Markdown summary of the matches">Digest</button>
     </div>
     <ul id="articles" class="articles" tabindex="0"></ul>
@@ -110,6 +112,12 @@
   <section class="entity-panel hidden" id="entity-panel"></section>
 </main>
 
+
+<!-- WATCHES -->
+<main id="tab-watches" class="tabpanel watches hidden">
+  <aside class="w-side" id="w-side"></aside>
+  <section class="w-inbox" id="w-inbox"></section>
+</main>
 
 <!-- ADMIN -->
 <main id="tab-settings" class="tabpanel admin hidden">

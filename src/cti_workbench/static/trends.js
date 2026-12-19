@@ -55,7 +55,7 @@ function barChart(values, labels, { w = 640, hgt = 120, highlightLast = false } 
 }
 
 export function initTrends(deps) {
-  const { openArticle, searchNews, renderIocs, getSettings, saveSetting } = deps;
+  const { openArticle, searchNews, renderIocs, getSettings, saveSetting, watch } = deps;
   const local = JSON.parse(localStorage.getItem("ctiwb-trends") || "{}");
   const st = { mode: local.mode || "mentions", days: local.days || 7, rDays: local.rDays || 90, allCountries: local.allCountries ?? false, sector: "", group: "", entity: null };
   const save = () => localStorage.setItem("ctiwb-trends", JSON.stringify({ mode: st.mode, days: st.days, rDays: st.rDays, allCountries: st.allCountries }));
@@ -180,6 +180,7 @@ export function initTrends(deps) {
       h("div", { class: "actionbar" },
         h("button", { class: "btn small ghost", onclick: () => history.back() }, icon("arrow-left"), "Back"),
         h("span", { class: "spacer" }),
+        h("button", { class: "btn small", title: "Alerts for new stories naming it", onclick: () => watch({ kind: "entity", name: e.name, spec: { entity: e.id } }) }, icon("bell"), "Watch"),
         ...e.links.map(([n, u]) => ext(u, [n, icon("external")], "btn small ghost")),
         h("button", { class: "icon-btn", title: "Close", "aria-label": "Close", onclick: () => history.back() }, icon("x"))),
       h("div", { class: "detail-body" },
@@ -265,7 +266,9 @@ export function initTrends(deps) {
 
     const maxG = d.top_groups[0]?.count || 1;
     box.replaceChildren(...[
-      h("div", { class: "trend-bar wrap" }, chips, h("span", { class: "spacer" }), sectorSel, periodSeg),
+      h("div", { class: "trend-bar wrap" }, chips, h("span", { class: "spacer" }), sectorSel, periodSeg,
+        h("button", { class: "btn small", title: "Alerts for new victims with these filters", onclick: () => watch({
+          kind: "ransom", spec: { countries: countries, sectors: st.sector ? [st.sector] : [], groups: st.group ? [st.group] : [] } }) }, icon("bell"), "Watch")),
       groupNote ? h("div", { class: "row" }, groupNote) : null,
       h("div", { class: "kpis static" },
         kpi("Victims", d.total, `in ${st.rDays} days${countries.length ? ` · ${countries.join(", ")}` : " · worldwide"}`),

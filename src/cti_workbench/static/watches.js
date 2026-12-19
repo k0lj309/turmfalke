@@ -1,0 +1,249 @@
+// Watches tab: saved searches (left) and the alert inbox (right), plus the watch editor.
+import { h, $, api, ago, toast, icon, modal, closeModal } from "./util.js";
+
+const KINDS = [
+  ["query", "Search", "search"],
+  ["entity", "Actor / malware", "scope"],
+  ["ransom", "Ransomware victims", "globe"],
+  ["kev", "CISA KEV", "shield"],
+];
+const KIND = Object.fromEntries(KINDS.map(([k, label, ic]) => [k, { label, ic }]));
+const SYNTAX = 'Words match whole words. "exact phrase" · prefix* · AND (or a space) · OR · NOT or -word · ( ) · title:word searches only the headline';
+
+const list = (v) => (Array.isArray(v) ? v : String(v || "").split(/[,\n]/)).map((x) => x.trim()).filter(Boolean);
+
+export function initWatches({ openArticle, openLookup, categories, settings, onUnread }) {
+  const st = { watches: [], sel: null, unreadOnly: false, entities: null };
+
+  async function entitiesList() {
+    if (!st.entities) st.entities = await api("/api/entities");
+    return st.entities;
+  }
+
+  function describe(w) {
+    const s = w.spec;
+    if (w.kind === "query") return s.q + (s.categories?.length ? ` · in ${s.categories.join(", ")}` : "");
+    if (w.kind === "entity") return (st.entities || []).find((e) => e.id === s.entity)?.name || s.entity;
+    if (w.kind === "ransom") return [s.countries?.join(", "), s.sectors?.join(", "), s.groups?.join(", "), s.q && `“${s.q}”`].filter(Boolean).join(" · ");
+    return s.terms.join(", ");
+  }
+
+  // ----- tab -----
+  async function show() {
+    const r = await api("/api/watches");
+    st.watches = r.watches;
+    if (st.sel && !st.watches.some((w) => w.id === st.sel)) st.sel = null;
+    if (st.watches.some((w) => w.kind === "entity")) await entitiesList().catch(() => {});
+    onUnread(r.unread);
+    renderSide();
+    await renderInbox();
+  }
+
+  function renderSide() {
+    const row = (id, label, glyph, unread, total, w) =>
+      h("li", { class: st.sel === id ? "active" : "", onclick: () => { st.sel = id; renderSide(); renderInbox(); } },
+        h("span", { class: "icon" }, icon(glyph)),
+        h("span", { class: "w-label" }, h("span", { class: "label" }, label),
+          w && (!w.enabled || !w.name.toLowerCase().includes(describe(w).toLowerCase()))
+            ? h("span", { class: "w-desc" }, w.enabled ? describe(w) : "Paused") : null),
+        h("span", { class: "count", title: `${unread} unread of ${total}` }, unread ? h("b", {}, unread) : String(total || "")));
+    const totalUnread = st.watches.filter((w) => w.enabled).reduce((n, w) => n + w.unread, 0);
+    const totalAll = st.watches.filter((w) => w.enabled).reduce((n, w) => n + w.total, 0);
+    $("#w-side").replaceChildren(...[
+      h("div", { class: "w-side-head" }, h("div", { class: "side-title" }, "Watches"), h("span", { class: "spacer" }),
+        h("button", { class: "btn small primary", onclick: () => open() }, "+ New watch")),
+      h("ul", { class: "side-list w-list" },
+        row(null, "All alerts", "inbox", totalUnread, totalAll),
+        ...st.watches.map((w) => {
+          const li = row(w.id, w.name, KIND[w.kind].ic, w.unread, w.total, w);
+          if (!w.enabled) li.classList.add("paused");
+          return li;
+        })),
+      st.watches.length ? null : h("div", { class: "w-intro" },
+        h("p", {}, "A watch is a saved search. When a refresh brings something new that matches, it lands in the inbox, and with desktop alerts on (bell) you get a notification."),
+        h("ul", {},
+          h("li", {}, h("b", {}, "Search: "), "e.g. (Fortinet OR FortiGate) AND zero-day"),
+          h("li", {}, h("b", {}, "Actor / malware: "), "every story naming APT28, Akira, …"),
+          h("li", {}, h("b", {}, "Ransomware victims: "), "new leak-site posts for DE, AT, CH or your sector"),
+          h("li", {}, h("b", {}, "CISA KEV: "), "your vendors or a CVE added to KEV")),
+        h("p", { class: "muted small" }, "Shortcuts: the Watch buttons next to the News search, on actor profiles and on the ransomware page.")),
+    ].filter(Boolean));
+  }
+
+  async function renderInbox() {
+    const w = st.watches.find((x) => x.id === st.sel);
+    const q = new URLSearchParams({ unread_only: st.unreadOnly });
+    if (st.sel) q.set("watch", st.sel);
+    const r = await api(`/api/alerts?${q}`);
+    onUnread(r.unread);
+    const seg = h("div", { class: "seg" }, ...[[false, "All"], [true, "Unread"]].map(([v, t]) =>
+      h("button", { class: st.unreadOnly === v ? "active" : "", onclick: () => { st.unreadOnly = v; renderInbox(); } }, t)));
+    const markAll = h("button", { class: "btn small ghost", onclick: async () => {
+      await api("/api/alerts/read", { method: "POST", body: st.sel ? { watch: st.sel } : { all: true } });
+      show();
+    } }, icon("check-all"), "Mark all read");
+    $("#w-inbox").replaceChildren(
+      h("div", { class: "w-head" },
+        h("div", {}, h("h1", {}, w ? w.name : "All alerts"),
+          w ? h("div", { class: "muted small" }, `${KIND[w.kind].label} · ${describe(w)}${w.enabled ? "" : " · paused"}`) : null),
+        h("span", { class: "spacer" }), seg, markAll,
+        w ? h("button", { class: "btn small", onclick: () => open(w) }, icon("pencil"), "Edit") : null),
+      r.items.length
+        ? h("ul", { class: "w-alerts" }, ...r.items.map((a) => alertRow(a, !st.sel)))
+        : h("div", { class: "empty-state" }, h("div", { class: "big" }, st.watches.length ? "Nothing here yet" : "No watches yet"),
+            st.watches.length ? "New hits appear after the next feed refresh." : "Create one with “+ New watch”."),
+    );
+  }
+
+  function alertRow(a, showWatch) {
+    const li = h("li", { class: a.read ? "read" : "" });
+    const markRead = async () => {
+      if (a.read) return;
+      a.read = true; li.classList.add("read");
+      const r = await api("/api/alerts/read", { method: "POST", body: { ids: [a.id] } });
+      onUnread(r.unread);
+      const w = st.watches.find((x) => x.id === a.watch_id);
+      if (w) { w.unread = Math.max(0, w.unread - 1); renderSide(); }
+    };
+    const openIt = (ev) => {
+      ev.preventDefault();
+      markRead();
+      if (a.article) openArticle(a.ref);
+      else if (a.link) window.open(a.link, "_blank", "noopener,noreferrer");
+    };
+    const cve = a.ref.startsWith("kev:") ? a.ref.slice(4) : null;
+    li.append(
+      h("span", { class: "w-dot", title: a.read ? "Read" : "Unread" }),
+      h("div", { class: "w-main" },
+        h("a", { class: "w-title", href: a.link || "#", onclick: openIt }, a.title),
+        h("div", { class: "w-meta" },
+          showWatch ? h("span", { class: "w-watch" }, icon(KIND[a.kind]?.ic || "bell"), a.watch) : null,
+          h("span", {}, a.source), a.detail ? h("span", {}, a.detail) : null,
+          h("span", { title: a.happened }, ago(a.happened)))),
+      h("div", { class: "w-actions" },
+        cve ? h("button", { class: "btn small ghost", onclick: () => { markRead(); openLookup(cve); } }, "Look up") : null,
+        a.read ? null : h("button", { class: "icon-btn", title: "Mark read", "aria-label": "Mark read", onclick: markRead }, icon("check"))),
+    );
+    return li;
+  }
+
+  // ----- editor -----
+  async function open(existing = null, prefill = {}) {
+    const w = existing || { name: prefill.name || "", kind: prefill.kind || "query", spec: prefill.spec || {}, enabled: true };
+    let kind = w.kind;
+    const name = h("input", { class: "input", placeholder: "Name (optional)", value: w.name, maxlength: 120 });
+    const fields = h("div", { class: "w-fields" });
+    const result = h("div", { class: "w-preview" });
+    const err = h("p", { class: "w-error hidden" });
+    const ents = await entitiesList().catch(() => []);
+    const inputs = {};
+
+    const field = (label, help, ctl) => h("label", { class: "w-field" }, h("span", { class: "f-label" }, label), ctl, help ? h("span", { class: "f-help" }, help) : null);
+    function drawFields() {
+      const s = kind === w.kind ? w.spec : {};
+      if (kind === "query") {
+        inputs.q = h("textarea", { class: "input mono", rows: 3, placeholder: '(Fortinet OR FortiGate OR FortiOS) AND (zero-day OR "actively exploited")' });
+        inputs.q.value = s.q || "";
+        const cats = new Set(s.categories || []);
+        inputs.cats = cats;
+        const chips = h("div", { class: "chips" }, ...categories().map((c) => {
+          const b = h("button", { type: "button", class: "chip" + (cats.has(c) ? " active" : ""), onclick: () => { cats.has(c) ? cats.delete(c) : cats.add(c); b.classList.toggle("active"); } }, c);
+          return b;
+        }));
+        fields.replaceChildren(field("Search", SYNTAX, inputs.q), field("Only in categories", "None selected = all feeds", chips));
+      } else if (kind === "entity") {
+        const dl = h("datalist", { id: "w-entities" }, ...ents.map((e) => h("option", { value: e.name }, `${e.type}${e.aliases.length ? " · " + e.aliases.slice(0, 3).join(", ") : ""}`)));
+        inputs.entity = h("input", { class: "input", list: "w-entities", placeholder: "APT28, Akira, Fortinet…", autocomplete: "off" });
+        inputs.entity.value = ents.find((e) => e.id === s.entity)?.name || "";
+        fields.replaceChildren(field("Actor, malware, ransomware group or vendor", "Matches the name and all its aliases. For a ransomware group, its new leak-site victims count too.", inputs.entity), dl);
+      } else if (kind === "ransom") {
+        const mk = (key, ph, val) => (inputs[key] = h("input", { class: "input", placeholder: ph, value: val || "" }));
+        fields.replaceChildren(
+          field("Countries", "Two-letter codes, comma-separated", mk("countries", "DE, AT, CH", (s.countries || settings()?.ransom_countries || []).join(", "))),
+          field("Sectors", "As ransomware.live names them; empty = all", mk("sectors", "Manufacturing, Healthcare", (s.sectors || []).join(", "))),
+          field("Groups", "Empty = all groups", mk("groups", "akira, qilin", (s.groups || []).join(", "))),
+          field("Victim name or domain contains", "e.g. a supplier or customer", mk("q", "acme", s.q)),
+        );
+      } else {
+        inputs.terms = h("textarea", { class: "input mono", rows: 4, placeholder: "Fortinet\nIvanti\nCitrix NetScaler\nCVE-2026-12345" });
+        inputs.terms.value = (s.terms || []).join("\n");
+        fields.replaceChildren(field("CVEs, vendors or products", "One per line. Alerts when CISA adds a matching CVE to the Known Exploited Vulnerabilities catalog.", inputs.terms));
+      }
+      result.replaceChildren();
+    }
+
+    function spec() {
+      if (kind === "query") return { q: inputs.q.value.trim(), categories: [...inputs.cats] };
+      if (kind === "entity") {
+        const v = inputs.entity.value.trim().toLowerCase();
+        const e = ents.find((x) => x.name.toLowerCase() === v || x.aliases.some((a) => a.toLowerCase() === v));
+        return { entity: e?.id || "" };
+      }
+      if (kind === "ransom") return { countries: list(inputs.countries.value), sectors: list(inputs.sectors.value), groups: list(inputs.groups.value), q: inputs.q.value.trim() };
+      return { terms: list(inputs.terms.value) };
+    }
+    function autoName(sp) {
+      if (kind === "query") return sp.q.slice(0, 60);
+      if (kind === "entity") return ents.find((e) => e.id === sp.entity)?.name || "Actor";
+      if (kind === "ransom") return `Ransomware: ${[sp.countries.join(", "), sp.sectors.join(", "), sp.groups.join(", "), sp.q].filter(Boolean).join(" · ")}`.slice(0, 80);
+      return `KEV: ${sp.terms.join(", ")}`.slice(0, 80);
+    }
+    const showErr = (m) => { err.textContent = m; err.classList.toggle("hidden", !m); };
+
+    const kindSeg = h("div", { class: "seg w-kinds" }, ...KINDS.map(([k, label, ic]) =>
+      h("button", { type: "button", class: k === kind ? "active" : "", onclick: (ev) => {
+        kind = k; kindSeg.querySelectorAll("button").forEach((b) => b.classList.toggle("active", b === ev.currentTarget));
+        showErr(""); drawFields();
+      } }, icon(ic), label)));
+
+    const testBtn = h("button", { type: "button", class: "btn small", onclick: async () => {
+      showErr(""); testBtn.disabled = true;
+      try {
+        const r = await api("/api/watches/preview", { method: "POST", body: { kind, spec: spec() } });
+        result.replaceChildren(...[
+          h("div", { class: "eyebrow" }, `${r.count} match${r.count === 1 ? "" : "es"} in the last ${r.days} days`),
+          r.items.length ? h("ul", { class: "w-alerts compact" }, ...r.items.slice(0, 10).map((a) =>
+            h("li", {}, h("div", { class: "w-main" }, h("span", { class: "w-title" }, a.title),
+              h("div", { class: "w-meta" }, h("span", {}, a.source), a.detail ? h("span", {}, a.detail) : null, h("span", {}, ago(a.happened))))))) : null,
+          h("p", { class: "muted small" }, "Saved watches only alert on new items from the next refresh on.")].filter(Boolean));
+      } catch (e) { showErr(e.message); } finally { testBtn.disabled = false; }
+    } }, "Test on the last 30 days");
+
+    const saveBtn = h("button", { type: "button", class: "btn primary", onclick: async () => {
+      showErr("");
+      const sp = spec();
+      const body = { name: name.value.trim() || autoName(sp), kind, spec: sp };
+      try {
+        const saved = existing
+          ? await api(`/api/watches/${existing.id}`, { method: "PATCH", body })
+          : await api("/api/watches", { method: "POST", body });
+        closeModal(); toast(existing ? "Watch saved" : `Watching: ${saved.name}`);
+        st.sel = saved.id; show();
+      } catch (e) { showErr(e.message); }
+    } }, existing ? "Save" : "Create watch");
+
+    let enabled = null;
+    if (existing) {
+      enabled = h("input", { type: "checkbox" }); enabled.checked = existing.enabled;
+      enabled.addEventListener("change", async () => {
+        await api(`/api/watches/${existing.id}`, { method: "PATCH", body: { enabled: enabled.checked } });
+        existing.enabled = enabled.checked; show();
+      });
+    }
+    const delBtn = existing ? h("button", { type: "button", class: "btn small warn", onclick: async () => {
+      if (!confirm(`Delete the watch “${existing.name}” and its alerts?`)) return;
+      await api(`/api/watches/${existing.id}`, { method: "DELETE" });
+      closeModal(); st.sel = null; show();
+    } }, "Delete") : null;
+
+    drawFields();
+    modal(existing ? "Edit watch" : "New watch", h("div", { class: "w-editor" },
+      kindSeg, name, fields, err,
+      h("div", { class: "w-buttons" }, testBtn, h("span", { class: "spacer" }),
+        existing ? h("label", { class: "switch" }, enabled, h("span"), "Active") : null, delBtn, saveBtn),
+      result));
+    (kind === "entity" ? inputs.entity : kind === "query" ? inputs.q : name).focus();
+  }
+
+  return { show, open: (prefill) => open(null, prefill) };
+}

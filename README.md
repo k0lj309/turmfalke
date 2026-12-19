@@ -1,12 +1,13 @@
 # CTI Workbench
 
-A personal, local helper for daily threat-intel work: monitoring and trends, in three tabs.
+A personal, local helper for daily threat-intel work: monitoring, trends and alerts, in four tabs.
 
 - **News**: about 35 security news, CERT and vendor-research feeds in one list, filtered by your own keyword lists. High-priority matches and CVEs from CISA's Known Exploited Vulnerabilities (KEV) catalog go to the top. When several sites cover the same story, it appears once.
 - **Trends**: two views.
-  - **What's trending**: which threat actors, malware, ransomware groups, vendors and CVEs the news mentions most in the last 7, 14 or 30 days, with a sparkline each. A "rising" or "new" badge marks what jumped compared with the period before. About 150 known names are recognised, including their aliases (Fancy Bear, Forest Blizzard and APT28 all count as APT28).
+  - **What's trending**: which threat actors, malware, ransomware groups, vendors and CVEs the news mentions most in the last 7, 14 or 30 days, with a sparkline each. A "rising" or "new" badge marks what jumped compared with the period before. About 170 known names are recognised, including their aliases (Fancy Bear, Forest Blizzard and APT28 all count as APT28); the state actors of China, Russia, Iran and North Korea come with the names Microsoft, CrowdStrike, Mandiant, Unit 42, Proofpoint and others use for them.
   - **Ransomware victims**: leak-site victims from ransomware.live, filtered by your countries (Germany, Austria and Switzerland by default), sector and group. It shows a weekly chart by group, the top groups, sectors and countries, and the latest victims.
   - Click any name for its **profile**: aliases, origin, MITRE ATT&CK link, mentions per day, all stories, names mentioned alongside it, and leak-site victims for ransomware groups. **Read reports** downloads the most recent full reports (research and CERT posts first) and pulls out the ATT&CK techniques and indicators.
+- **Watches**: saved searches that alert you. When a refresh brings something new that matches, it lands in the watch inbox (count on the tab) and, with the bell on, as a desktop notification. See [Watches](#watches).
 - **Admin**: everything adjustable, saved automatically.
   - **General**: refresh interval, how long articles are kept, what the app shows when it opens, mark-read behaviour, how duplicate stories are grouped, theme.
   - **Alerts & digest**: which priorities trigger desktop alerts (and whether KEV CVEs do), and what goes into the digest.
@@ -39,7 +40,22 @@ Options: `--port 8765`, `--no-browser`, `--db path/to/file.db`, `--refresh-minut
 5. **Digest** gives you Markdown of the day's matches, ready to paste into Teams, Slack or email.
 6. **Shift+A** marks the rest as read.
 
-Turn on **Alerts** (the bell icon) to get a desktop notification when a new HIGH-priority match or KEV CVE comes in. This works while the tab is open.
+Turn on **Alerts** (the bell icon) to get a desktop notification when a new HIGH-priority match, a KEV CVE or a watch alert comes in. This works while the tab is open.
+
+## Watches
+
+A watch is a saved search. **+ New watch** in the Watches tab, or the **Watch** buttons next to the News search, on every actor profile and on the ransomware page. **Test on the last 30 days** shows what it would have found before you save it. A watch only alerts on items that arrive after you create it.
+
+| Kind | Alerts when | Example |
+|---|---|---|
+| Search | a new article matches | `(Fortinet OR FortiGate) AND (zero-day OR "actively exploited") -webinar` |
+| Actor / malware | a new article names it (any alias); for a ransomware group also new leak-site victims | APT28, Akira, Fortinet |
+| Ransomware victims | a new leak-site victim matches country, sector, group or name | DE, AT, CH · Manufacturing |
+| CISA KEV | CISA adds a matching CVE, vendor or product to KEV | `Fortinet`, `Citrix NetScaler`, `CVE-2026-12345` |
+
+Search syntax: words match whole words, case-insensitive (`zero-day` also finds "zero day"); `"exact phrase"`; `prefix*`; `AND` (or just a space), `OR`, `NOT` or `-word` (operators in capitals); `( )`; `title:word` searches only the headline; `/regex/` for anything else. Search watches can be limited to feed categories.
+
+Watches are part of the configuration export/import. Read alerts are deleted after 90 days.
 
 Press `?` in the app to see all keyboard shortcuts.
 

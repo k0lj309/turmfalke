@@ -48,8 +48,15 @@ def _norm(v: dict) -> tuple | None:
 def store(db: Database, items: list[dict]) -> int:
     rows = [r for r in (_norm(v) for v in items if isinstance(v, dict)) if r]
     with db.tx() as c:
+        # the very first download is history, not news: it gets no "seen" time (no watch alerts)
+        first = c.execute("SELECT 1 FROM ransom_victims LIMIT 1").fetchone() is None
+        seen = "" if first else datetime.now(timezone.utc).replace(microsecond=0).isoformat()
         before = c.total_changes
-        c.executemany("INSERT OR IGNORE INTO ransom_victims VALUES(?,?,?,?,?,?,?,?,?)", rows)
+        c.executemany(
+            "INSERT OR IGNORE INTO ransom_victims(id, victim, grp, country, sector, discovered, domain, url, description, seen) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?)",
+            [(*r, seen) for r in rows],
+        )
         return c.total_changes - before
 
 

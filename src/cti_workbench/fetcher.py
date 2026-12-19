@@ -275,8 +275,15 @@ async def refresh_kev(db: Database, client: httpx.AsyncClient, max_age_hours: in
         if v.get("cveID")
     ]
     with db.tx() as c:
+        # keep when each CVE was first seen; entries new since the last download get "now"
+        # (the first download ever is history: no "seen" time, so no watch alerts)
+        prev = dict(c.execute("SELECT cve, seen FROM kev").fetchall())
+        now = now_iso() if prev else ""
         c.execute("DELETE FROM kev")
-        c.executemany("INSERT OR REPLACE INTO kev VALUES(?,?,?,?,?,?,?)", rows)
+        c.executemany(
+            "INSERT OR REPLACE INTO kev(cve, vendor, product, name, date_added, due_date, ransomware, seen) VALUES(?,?,?,?,?,?,?,?)",
+            [(*r, prev.get(r[0], now)) for r in rows],
+        )
     db.set_meta("kev_fetched", now_iso())
     db.set_meta("kev_count", str(len(rows)))
 

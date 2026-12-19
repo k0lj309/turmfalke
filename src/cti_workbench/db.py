@@ -79,6 +79,29 @@ CREATE TABLE IF NOT EXISTS meta (
     key TEXT PRIMARY KEY,
     value TEXT
 );
+CREATE TABLE IF NOT EXISTS watches (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    kind TEXT NOT NULL,              -- query | entity | ransom | kev
+    spec TEXT NOT NULL DEFAULT '{}', -- JSON, depends on kind
+    enabled INTEGER NOT NULL DEFAULT 1,
+    created TEXT NOT NULL,
+    checked TEXT NOT NULL            -- items first seen after this raise alerts
+);
+CREATE TABLE IF NOT EXISTS alerts (
+    id INTEGER PRIMARY KEY,
+    watch_id INTEGER NOT NULL REFERENCES watches(id) ON DELETE CASCADE,
+    ref TEXT NOT NULL,               -- article id, rv:<victim id> or kev:<CVE>
+    title TEXT NOT NULL,
+    link TEXT NOT NULL DEFAULT '',
+    source TEXT NOT NULL DEFAULT '',
+    detail TEXT NOT NULL DEFAULT '',
+    happened TEXT NOT NULL,
+    created TEXT NOT NULL,
+    read INTEGER NOT NULL DEFAULT 0,
+    UNIQUE(watch_id, ref)
+);
+CREATE INDEX IF NOT EXISTS idx_alerts_created ON alerts(created);
 """
 
 
@@ -96,6 +119,11 @@ class Database:
         self._lock = threading.RLock()
         with self.tx() as c:
             c.executescript(SCHEMA)
+            # when a victim / KEV entry was first seen here ('' = before watches existed)
+            for table in ("ransom_victims", "kev"):
+                cols = {r[1] for r in c.execute(f"PRAGMA table_info({table})")}
+                if "seen" not in cols:
+                    c.execute(f"ALTER TABLE {table} ADD COLUMN seen TEXT NOT NULL DEFAULT ''")
         self._seed()
         self._dedupe_links()
 

@@ -20,7 +20,7 @@ from fastapi import Body, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import backup, fetcher, ioc, ransomware, remote, trends
+from . import backup, fetcher, ioc, ransomware, remote, trends, watches
 from .entities import BY_ID as ENTITY_BY_ID, ENTITIES
 from .settings import DEFAULTS as SETTING_DEFAULTS, LOOKUP_TYPES, get_settings, update_settings
 from .db import Database
@@ -96,6 +96,10 @@ def create_app(
                             await asyncio.to_thread(backup.make_backup, db, _export_config())
                         except Exception:
                             log.exception("backup failed")
+                try:  # watches: new hits into the alert inbox
+                    result["watch_alerts"] = await asyncio.to_thread(watches.run, db, index.of)
+                except Exception:
+                    log.exception("watches failed")
                 state["last_result"] = result
                 return result
             finally:
@@ -190,6 +194,7 @@ def create_app(
         return resp
 
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
+    app.include_router(watches.router(db, index.of))
 
     @app.get("/", include_in_schema=False)
     def home():
@@ -636,8 +641,11 @@ def create_app(
             "articles": db.one("SELECT COUNT(*) AS n FROM articles")["n"],
             "refresh_minutes": cfg()["refresh_minutes"],
             "alerts": [],
+            "watch_unread": watches.unread(db),
+            "watch_alerts": [],
         }
         if since:
+            out["watch_alerts"] = watches.new_since(db, since)
             c = cfg()
             lists = [kl for kl in _keyword_lists(db) if kl.priority >= c["alert_min_priority"]]
             items = _load_articles(2, None, None, None, True, False, since_fetched=since)
@@ -658,7 +666,8 @@ def create_app(
             {"name": r["name"], "color": r["color"], "priority": r["priority"], "terms": json.loads(r["terms"]), "enabled": bool(r["enabled"])}
             for r in db.query("SELECT * FROM keyword_lists ORDER BY position, id")
         ]
-        return {"app": "cti-workbench", "version": 1, "exported": fetcher.now_iso(), "settings": cfg(), "feeds": feeds, "keyword_lists": lists}
+        return {"app": "cti-workbench", "version": 1, "exported": fetcher.now_iso(), "settings": cfg(), "feeds": feeds,
+                "keyword_lists": lists, "watches": watches.export(db)}
 
     @app.get("/api/settings")
     def read_settings():
@@ -870,7 +879,18 @@ def create_app(
                 else:
                     c.execute("INSERT INTO keyword_lists(color, priority, terms, enabled, name, position) VALUES(?,?,?,?,?,?)", (*vals, name, 100 + pos))
                     added_lists += 1
-        return {"added_feeds": added_feeds, "added_lists": added_lists, "updated_lists": updated_lists}
+        have = {(w["name"].lower(), w["kind"]) for w in db.query("SELECT name, kind FROM watches")}
+        added_watches = 0
+        for w in body.get("watches", [])[:200]:
+            name, kind = str(w.get("name", "")).strip(), str(w.get("kind", ""))
+            if not name or (name.lower(), kind) in have:
+                continue
+            try:
+                watches.create(db, name, kind, w.get("spec") or {}, bool(w.get("enabled", True)))
+                added_watches += 1
+            except ValueError:
+                continue
+        return {"added_feeds": added_feeds, "added_lists": added_lists, "updated_lists": updated_lists, "added_watches": added_watches}
 
     @app.post("/api/admin/action")
     async def admin_action(body: dict = Body(...)):

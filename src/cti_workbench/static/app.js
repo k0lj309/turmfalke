@@ -2,6 +2,7 @@ import { TYPE_LABELS, lookupLinks, lookupConfig, builtinServices } from "./tools
 
 import { h, $, $$, safeUrl, ext, tag, api, ago, fmtDate, escapeRe, toast, copy, modal, closeModal, icon, setIcon } from "./util.js";
 import { initTrends } from "./trends.js";
+import { initWatches } from "./watches.js";
 
 const isPhone = () => matchMedia("(max-width: 700px), (max-height: 500px) and (pointer: coarse)").matches;
 const isCompact = () => matchMedia("(max-width: 1280px)").matches || isPhone(); // filters live in a drawer
@@ -66,6 +67,7 @@ function showTab(name) {
   $$(".tabpanel").forEach((p) => p.classList.toggle("hidden", p.id !== `tab-${name}`));
   if (name === "settings") loadAdmin();
   if (name === "trends") trendsUI.show();
+  if (name === "watches") watchesUI.show();
   closeDrawer();
 }
 $$(".tab").forEach((b) => b.addEventListener("click", () => showTab(b.dataset.tab)));
@@ -599,7 +601,7 @@ function updateNotifyButton() {
   const b = $("#btn-notify");
   setIcon(b, state.notify ? "bell" : "bell-off");
   b.classList.toggle("on", state.notify);
-  b.title = state.notify ? "Desktop alerts ON for new high-priority matches (click to turn off)" : "Desktop alerts off (click to turn on)";
+  b.title = state.notify ? "Desktop alerts ON for new high-priority matches and watch alerts (click to turn off)" : "Desktop alerts off (click to turn on)";
 }
 $("#btn-notify").addEventListener("click", async () => {
   if (!state.notify) {
@@ -607,7 +609,7 @@ $("#btn-notify").addEventListener("click", async () => {
     const perm = await Notification.requestPermission();
     if (perm !== "granted") return toast("Notifications are blocked – allow them for this site in the browser settings");
     state.notify = true;
-    toast("Desktop alerts on: new HIGH-priority matches and KEV CVEs");
+    toast("Desktop alerts on: new HIGH-priority matches, KEV CVEs and watch alerts");
   } else { state.notify = false; toast("Desktop alerts off"); }
   savePrefs(); updateNotifyButton();
 });
@@ -633,6 +635,19 @@ async function pollStatus() {
         }
       }
       if (fresh.length) toast(`${fresh.length} new high-priority match${fresh.length > 1 ? "es" : ""}`);
+    }
+    setWatchUnread(s.watch_unread);
+    const wfresh = (s.watch_alerts || []).filter((a) => !state.seenAlerts.has(`w${a.id}`));
+    wfresh.forEach((a) => state.seenAlerts.add(`w${a.id}`));
+    if (wfresh.length && !first) {
+      if (state.notify && Notification.permission === "granted") {
+        for (const a of wfresh.slice(0, 5)) {
+          const n = new Notification(a.title, { body: `Watch: ${a.watch} · ${a.source}`, tag: `w${a.id}` });
+          n.onclick = () => { window.focus(); showTab("watches"); };
+        }
+      }
+      toast(`${wfresh.length} new watch alert${wfresh.length > 1 ? "s" : ""}`);
+      if (!$("#tab-watches").classList.contains("hidden")) watchesUI.show();
     }
     state.alertSince = s.now;
     const typing = ["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName);
@@ -676,7 +691,7 @@ const SHORTCUTS = [
   ["S", "Star / unstar"], ["M", "Toggle read"], ["E", "Extract IOCs from the full article"],
   ["L", "Look up an indicator"], ["/", "Search stories"], ["U", "Unread only on / off"],
   ["P  /  N", "Sort by priority / newest"], ["R", "Fetch feeds now"], ["Shift + A", "Mark everything shown as read"],
-  ["1 – 3", "News / Trends / Admin"], ["T", "Light / dark theme"],
+  ["1 – 4", "News / Trends / Watches / Admin"], ["T", "Light / dark theme"],
   ["Esc", "Close dialog or article, leave a text field"],
 ];
 function showHelp() {
@@ -700,7 +715,8 @@ document.addEventListener("keydown", (e) => {
   const k = e.key;
   if (k === "1") return showTab("news");
   if (k === "2") return showTab("trends");
-  if (k === "3") return showTab("settings");
+  if (k === "3") return showTab("watches");
+  if (k === "4") return showTab("settings");
   if (k === "?") return showHelp();
   if (k === "r") return doRefresh();
   if (k === "t") return toggleTheme();
@@ -1157,7 +1173,18 @@ $("#feed-add").addEventListener("submit", async (e) => {
 });
 
 // ---------- trends -------------------------------------------------------------------
+function setWatchUnread(n) { $("#tab-watch-unread").textContent = n || ""; }
+const watchesUI = initWatches({
+  openArticle: (id) => { showTab("news"); jumpTo(id); },
+  openLookup: (text) => openLookup(text),
+  categories: () => [...new Set(state.feeds.filter((f) => f.enabled).map((f) => f.category))].sort(),
+  settings: () => state.settings,
+  onUnread: setWatchUnread,
+});
+$("#btn-watch").addEventListener("click", () => watchesUI.open({ kind: "query", spec: { q: state.q || "" } }));
+
 const trendsUI = initTrends({
+  watch: (prefill) => watchesUI.open(prefill),
   openArticle: (id) => { showTab("news"); jumpTo(id); },
   searchNews,
   renderIocs: (box, iocs, kev) => renderIocs(box, iocs, kev),
