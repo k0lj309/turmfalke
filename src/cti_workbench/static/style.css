@@ -619,7 +619,7 @@ code.token { font-size: 12.5px; padding: 4px 8px; word-break: break-all; }
 /* login page */
 .login-body { display: grid; place-items: center; padding: 24px; overflow: auto; }
 .login { max-width: 400px; width: 100%; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 28px 24px; }
-.brand.big { font-size: 20px; margin-bottom: 14px; }
+.login .brand.big { font-size: 20px; gap: 10px; margin-bottom: 14px; }
 .login-form { display: flex; flex-direction: column; gap: 10px; margin-top: 16px; }
 .login-form .input { padding: 11px 14px; font-size: 16px; border-radius: var(--pill); }
 
