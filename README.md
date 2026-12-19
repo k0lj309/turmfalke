@@ -1,4 +1,11 @@
-# Kestrel
+<p align="center">
+  <img src="src/cti_workbench/static/logo.svg" width="112" height="112" alt="Kestrel logo: a K whose upper arm is a falcon wing">
+</p>
+
+<h1 align="center">Kestrel</h1>
+
+<p align="center"><b>Personal threat-intel monitoring from public sources</b><br>
+News · Trends · Ransomware victims · Watches</p>
 
 A personal tool for day-to-day threat-intelligence work. Kestrel collects security news, CERT advisories and vendor research in one place and ranks them by your own keywords. It shows which actors and vulnerabilities are being talked about, and it alerts you when something new matches one of your saved searches.
 
