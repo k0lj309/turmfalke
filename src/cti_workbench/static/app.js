@@ -581,7 +581,7 @@ async function openLookup(text = "") {
   modal("Look up indicators", h("div", { class: "lookup" },
     input,
     h("div", { class: "row" }, h("button", { class: "btn primary small", onclick: run }, "Look up"), note,
-      h("span", { class: "spacer" }), h("span", { class: "muted small" }, "Defanged values are recognised. Nothing leaves this Mac until you click a link.")),
+      h("span", { class: "spacer" }), h("span", { class: "muted small" }, "Defanged values are recognised. Nothing leaves this computer until you click a link.")),
     results));
   if (text) run(); else setTimeout(() => input.focus(), 0);
 }
@@ -880,7 +880,7 @@ function renderGeneral() {
     fNum("group_window_hours", "Grouping time window", "Only stories published this close together can be grouped.", { min: 6, max: 336, suffix: "hours", reload: true }),
   );
   $("#f-look").replaceChildren(
-    fSeg("theme", "Theme", "Auto follows your Mac's appearance. T switches it anywhere.", [["auto", "Auto"], ["dark", "Dark"], ["light", "Light"]], { after: (v) => applyTheme(v) }),
+    fSeg("theme", "Theme", "Auto follows your system's light or dark mode. T switches it anywhere.", [["auto", "Auto"], ["dark", "Dark"], ["light", "Light"]], { after: (v) => applyTheme(v) }),
   );
 }
 
@@ -967,11 +967,11 @@ async function renderPhone() {
     catch (e) { toast(e.message); }
     renderPhone();
   });
-  const tsState = !ts.installed ? "Tailscale isn't installed on this Mac."
+  const tsState = !ts.installed ? "Tailscale isn't installed on this computer."
     : !ts.running ? "Tailscale is installed but not connected. Open the Tailscale app and log in."
     : `Connected as ${ts.dns || ts.ip}`;
   const steps = h("ol", { class: "steps" },
-    h("li", {}, "Install ", h("strong", {}, "Tailscale"), " on your iPhone or iPad from the App Store and sign in with the same account as this Mac."),
+    h("li", {}, "Install ", h("strong", {}, "Tailscale"), " on your iPhone or iPad from the App Store and sign in with the same account as this computer."),
     h("li", {}, "Scan the QR code with the camera. It opens Turmfalke and signs you in. Do this once on each device."),
     h("li", {}, "In Safari tap ", h("strong", {}, "Share → Add to Home Screen"), ". The icon opens it like an app."));
   body.replaceChildren(
@@ -994,7 +994,7 @@ async function renderPhone() {
             await api("/api/remote/token", { method: "POST" }); toast("New token created"); renderPhone();
           } }, "Sign out all devices (new token)"))) : null),
     h("div", { class: "card" }, h("h2", {}, "Set up your iPhone or iPad"), steps,
-      h("p", { class: "muted small" }, "Desktop alerts stay on the Mac. Every device shows the same data as the Mac, and the app must be running on the Mac for them to load. On iPad the layout adapts to portrait, landscape and Split View, and keyboard shortcuts work with a hardware keyboard.")),
+      h("p", { class: "muted small" }, "Desktop alerts stay on this computer. Every device shows the same data, and Turmfalke must be running here for them to load. On iPad the layout adapts to portrait, landscape and Split View, and keyboard shortcuts work with a hardware keyboard.")),
   );
 }
 

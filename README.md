@@ -10,7 +10,7 @@ News · Trends · Ransomware victims · Watches · Catalog</p>
 Which vulnerabilities affect the products you use? Which groups are targeting your sector? Turmfalke (German for kestrel, the small falcon that hovers in place while it watches the ground) brings security news, CERT advisories, research and ransomware claims into one local dashboard. Set up watches for your products, region and threat actors, then review the last 24 hours in one inbox.
 
 - Uses **public sources only**. No account, no API key, no connection to commercial TI platforms.
-- Runs **locally on your Mac** (`127.0.0.1`) or **in your own homelab**, reachable only through your private Tailscale network.
+- Runs **locally on your computer** (`127.0.0.1`) or **in your own homelab**, reachable only through your private Tailscale network.
 - **All data lives in one SQLite file** (`data/workbench.db`). No telemetry, no cloud.
 
 ![A 20-second tour: News, Trends, the watch inbox, the Catalog and Settings](docs/screenshots/demo.gif)
@@ -322,7 +322,7 @@ The layout adapts:
 - **iPhone**: tabs at the bottom, filters in a drawer, articles full screen with a Back button.
 - **iPad** (portrait, landscape and Split View): list and article side by side, profiles slide in from the right. With a keyboard all shortcuts work.
 
-**When Turmfalke runs on your Mac:**
+**When Turmfalke runs on your computer:**
 1. Install Tailscale on the Mac and on the iPhone/iPad, and sign in with the same account.
 2. On the Mac, open Settings → **Phone access** and turn on "Allow phone access".
 3. Scan the QR code with the device's camera. That signs the device in.

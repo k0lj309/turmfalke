@@ -136,7 +136,7 @@ def create_app(
         ts = await asyncio.to_thread(remote.tailscale_info, 0)
         if not (ts["running"] and ts["ip"]):
             await listener.stop()
-            listener.error = "Tailscale is not running on this Mac" if ts["installed"] else "Tailscale is not installed"
+            listener.error = "Tailscale is not running on this computer" if ts["installed"] else "Tailscale is not installed"
             return
         if not listener.running or listener.ip != ts["ip"]:
             await listener.start(ts["ip"])
@@ -715,7 +715,7 @@ def create_app(
     def _local_only(request: Request) -> None:
         # Server mode: every request is already signed in (see guard), any device may manage sign-in.
         if not server and not _is_local(request):
-            raise HTTPException(403, "Only possible on the Mac itself")
+            raise HTTPException(403, "Only possible on the computer running Turmfalke")
 
     def _base_url(request: Request) -> str:
         proto = request.headers.get("x-forwarded-proto") or request.url.scheme
