@@ -935,7 +935,7 @@ def run() -> None:
     parser.add_argument("--port", type=int, default=int(os.environ.get("CTIWB_PORT", 8765)))
     parser.add_argument("--db", default=str(DEFAULT_DB), help="SQLite file (default: data/workbench.db)")
     parser.add_argument("--refresh-minutes", type=int, default=os.environ.get("CTIWB_REFRESH"),
-                        help="override the refresh interval set on the Admin page")
+                        help="override the refresh interval set on the Settings page")
     parser.add_argument("--no-browser", action="store_true", help="don't open the browser")
     env_on = lambda name: os.environ.get(name, "").lower() in ("1", "true", "yes", "on")  # noqa: E731
     parser.add_argument("--server", action="store_true", default=env_on("CTIWB_SERVER"),
@@ -971,7 +971,7 @@ def run() -> None:
             print(f"First sign-in: open <your Kestrel address>/auth?token={tok}", flush=True)
         else:
             print("Sign-in token: run  docker compose exec app kestrel --print-token --db /data/workbench.db", flush=True)
-        print("More devices: Admin > Devices & sign-in shows a QR code.", flush=True)
+        print("More devices: Settings > Devices & sign-in shows a QR code.", flush=True)
         uvicorn.run(app, host=host, port=args.port, log_level="warning", proxy_headers=True, forwarded_allow_ips="127.0.0.1")
         return
     url = f"http://127.0.0.1:{args.port}/"

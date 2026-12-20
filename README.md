@@ -13,7 +13,7 @@ Which vulnerabilities affect the products you use? Which groups are targeting yo
 - Runs **locally on your Mac** (`127.0.0.1`) or **in your own homelab**, reachable only through your private Tailscale network.
 - **All data lives in one SQLite file** (`data/workbench.db`). No telemetry, no cloud.
 
-![Alert inbox with matches from several watches](docs/screenshots/watches-inbox.png)
+![A 20-second tour: News, Trends, the watch inbox, the Catalog and Settings](docs/screenshots/demo.gif)
 
 ## Contents
 
@@ -32,7 +32,7 @@ Which vulnerabilities affect the products you use? Which groups are targeting yo
 
 ## What it does
 
-Kestrel has four tabs.
+Kestrel has four tabs: **News**, **Trends**, **Watches** and **Catalog**. **Settings** open from the gear icon at the top right.
 
 **News**: about 35 feeds in one list, sorted by priority.
 - Sources: news sites (BleepingComputer, The Record, heise Security …), CERTs (CISA, CERT-Bund, CERT.at, NCSC UK, SANS ISC) and research blogs (Unit 42, Talos, Google Threat Intelligence, Microsoft, CrowdStrike, Sekoia …).
@@ -50,7 +50,9 @@ Kestrel has four tabs.
 |---|---|
 | ![Trends](docs/screenshots/trends.png) | ![Ransomware victims](docs/screenshots/ransomware.png) |
 
-**Watches**: saved searches that alert you. See [What an alert looks like](#what-an-alert-looks-like).
+**Watches**: saved searches that alert you, with one inbox for all matches. See [What an alert looks like](#what-an-alert-looks-like).
+
+![Alert inbox with matches from several watches](docs/screenshots/watches-inbox.png)
 
 **Catalog** lets you search threat actors, malware, ransomware groups and vendors or products by name or alias. Filter by type, tag or collection. Article counts cover the last 30 days of enabled news feeds and exclude the ransomware tracker. The table starts with the most mentioned entities. Click a heading to sort, or use the sort menu on small screens. Kestrel remembers the sidebar filter, tag and sort order in your browser. Select a row to see its aliases, collections, watches and recent stories. Choose **Profile** for the full history.
 
@@ -63,7 +65,11 @@ Kestrel has four tabs.
 - Disable recognition to stop new matches while preserving saved references. **Restore defaults** clears a built-in entry’s local edits. Custom entries can be disabled. Existing alerts remain in the inbox.
 - Configuration exports include custom entries and local overrides. Import merges them by stable ID, replacing local edits for matching IDs. Built-in data stays in the application.
 
-**Admin**: all settings, keyword lists, feeds (with a health check per feed), lookup services, device access, backups, export/import.
+**Settings** (gear icon at the top right, key `,`): fetching and retention, alerts and digest, keyword lists, feeds with a health check per feed, lookup services, phone access, backups and export/import. A number on the gear means some feeds need attention.
+
+| Catalog | Settings |
+|---|---|
+| ![Catalog](docs/screenshots/catalog.png) | ![Settings with the feed health check](docs/screenshots/settings.png) |
 
 **Everywhere** there is the **indicator lookup** (key `L`). Paste one indicator, a whole report or a log, defanged values like `evil[.]com` included. You get every IP, domain, URL, hash, CVE, ATT&CK ID, ASN and email address in it, with lookup links and "Copy" / "Copy defanged".
 
@@ -77,7 +83,7 @@ cd kestrel
 uv run kestrel          # opens http://127.0.0.1:8765
 ```
 
-The first fetch of all feeds takes about 30 seconds. After that Kestrel fetches every 20 minutes while it runs (Admin → General).
+The first fetch of all feeds takes about 30 seconds. After that Kestrel fetches every 20 minutes while it runs (Settings → General).
 
 Options: `--port 8765`, `--no-browser`, `--db path/to/file.db`, `--refresh-minutes N`. The old command `cti-workbench` still works.
 
@@ -182,7 +188,7 @@ Every article gets points:
 **Duplicates**: two articles from *different* sources count as the same story when they were published within 72 hours of each other and
 share enough headline words: at least 3 words in common and at least 50 % overlap, ignoring filler words like "new", "attack" or "security".
 
-Window and threshold are adjustable under Admin → General.
+Window and threshold are adjustable under Settings → General.
 
 ### How actors, malware and products are recognised
 
@@ -200,11 +206,11 @@ To avoid false matches:
 - **At most 3 stories per source** count for each name, so one source that posts every kernel advisory separately can't decide the trend.
 - The small bars show how many sources mentioned the name on each day of the period.
 - Ransomware leak posts don't count toward news trends; they're counted in the victim tracker.
-- **"Rising"/"new" badges** appear only once there is enough history to compare: two full periods of collected data. Until then Kestrel says when they start. Articles must also be kept for two periods: the 90-day view needs "Keep articles for" (Admin → General) set to 180 days. Raising it does not bring back deleted articles, so the badges start two periods later.
+- **"Rising"/"new" badges** appear only once there is enough history to compare: two full periods of collected data. Until then Kestrel says when they start. Articles must also be kept for two periods: the 90-day view needs "Keep articles for" (Settings → General) set to 180 days. Raising it does not bring back deleted articles, so the badges start two periods later.
 
 ### Feed health
 
-Feeds break quietly: a site moves its feed, blocks automated requests or stops updating. Admin → **Feeds** checks every feed after each fetch:
+Feeds break quietly: a site moves its feed, blocks automated requests or stops updating. Settings → **Feeds** checks every feed after each fetch:
 
 | Status | Meaning |
 |---|---|
@@ -214,7 +220,7 @@ Feeds break quietly: a site moves its feed, blocks automated requests or stops u
 | **Lists no stories** | the address answers but contains no stories: the feed has probably moved |
 | **No new story for …** | fetching works, but nothing new for much longer than usual: at least a week, and at least 4 times the feed's usual gap between stories |
 
-How often a feed "usually" posts comes from the dates of its own stories over the last 30 days, so it works from the first day. The last three need attention: they go to the top of the list, and a count appears on the Admin tab. The refresh button on a row fetches that feed right away.
+How often a feed "usually" posts comes from the dates of its own stories over the last 30 days, so it works from the first day. The last three need attention: they go to the top of the list, and a count appears on the gear icon. The refresh button on a row fetches that feed right away.
 
 ### Indicators
 
@@ -228,7 +234,7 @@ Kestrel sends **nothing** to vendors, analytics services or its developer. There
 
 | Destination | When | What is sent |
 |---|---|---|
-| The feeds (list under Admin → Feeds) | on every fetch | a plain request for the feed address. User-Agent: `kestrel/0.1 (personal RSS reader)`. No cookies. If a site refuses with HTTP 403, Kestrel retries once with `curl`; some sites (e.g. cisa.gov) block Python's network library but not curl. That sidesteps the site's filter, so it can be turned off under Admin → General ("Retry blocked feeds with curl"), and it is never used for article pages. |
+| The feeds (list under Settings → Feeds) | on every fetch | a plain request for the feed address. User-Agent: `kestrel/0.1 (personal RSS reader)`. No cookies. If a site refuses with HTTP 403, Kestrel retries once with `curl`; some sites (e.g. cisa.gov) block Python's network library but not curl. That sidesteps the site's filter, so it can be turned off under Settings → General ("Retry blocked feeds with curl"), and it is never used for article pages. |
 | CISA (`cisa.gov`) | at most every 12 hours | a request for the public KEV catalog |
 | ransomware.live (`api.ransomware.live`) | on every fetch, plus the monthly list every 12 hours | requests for public victim lists |
 | FIRST EPSS (`api.first.org`) | when you open an article that names CVEs, or the Trends tab lists CVEs; cached for 24 hours | **only the CVE IDs**, e.g. `CVE-2026-1234` |
@@ -251,7 +257,7 @@ Everything is in `data/workbench.db`, in the project folder or the Docker volume
 | Ransomware victims | 400 days |
 | Backups (`data/backups/`) | the last 14 days |
 
-The browser stores only view settings (filters, sorting, theme, trends mode) and the sign-in cookie.
+The browser stores view settings (filters, sorting, theme, trends mode, hidden sources), unsaved note drafts until you save them, and the sign-in cookie.
 
 The `data/` folder is excluded from git (`.gitignore`), so your data never ends up in the repository.
 
@@ -290,7 +296,8 @@ A typical morning:
 
 | Key | Action |
 |---|---|
-| `1` `2` `3` `4` | News / Trends / Watches / Admin |
+| `1` `2` `3` `4` | News / Trends / Watches / Catalog |
+| `,` | Settings |
 | `j` `k` (or ↓ ↑) | next / previous article |
 | `o` / Enter | open the article in a new tab |
 | `s` | star |
@@ -306,7 +313,7 @@ A typical morning:
 | Esc | close a dialog or the article |
 | `?` | all shortcuts |
 
-**Keyword lists** (Admin → Keyword lists): one term per line, same rules as the search (whole words, `prefix*`, `/regex/`, space = hyphen). **High** puts articles at the top and triggers desktop alerts, **Medium** goes into the digest, **Low** is only highlighted. **Test on last 7 days** shows right away what a list would match.
+**Keyword lists** (Settings → Keyword lists): one term per line, same rules as the search (whole words, `prefix*`, `/regex/`, space = hyphen). **High** puts articles at the top and triggers desktop alerts, **Medium** goes into the digest, **Low** is only highlighted. **Test on last 7 days** shows right away what a list would match.
 
 ## iPhone and iPad
 
@@ -316,7 +323,7 @@ The layout adapts:
 
 **When Kestrel runs on your Mac:**
 1. Install Tailscale on the Mac and on the iPhone/iPad, and sign in with the same account.
-2. On the Mac, open Admin → **Phone access** and turn on "Allow phone access".
+2. On the Mac, open Settings → **Phone access** and turn on "Allow phone access".
 3. Scan the QR code with the device's camera. That signs the device in.
 4. In Safari, tap **Share → Add to Home Screen**. The icon then opens Kestrel like a regular app.
 
@@ -349,23 +356,23 @@ docker compose logs app       # on first start this shows the sign-in link /auth
 
 The repository is private: for `git clone` on the server you need GitHub access there, e.g. `gh auth login` or a deploy key.
 
-Open `https://kestrel.<your-tailnet>.ts.net/auth?token=…` on your Mac. The first HTTPS request can take a few seconds while the certificate is issued. Afterwards Admin → **Devices & sign-in** shows a QR code for your iPhone and iPad. In the Tailscale console you can set "Disable key expiry" on the `kestrel` machine so it doesn't drop off the network.
+Open `https://kestrel.<your-tailnet>.ts.net/auth?token=…` on your Mac. The first HTTPS request can take a few seconds while the certificate is issued. Afterwards Settings → **Devices & sign-in** shows a QR code for your iPhone and iPad. In the Tailscale console you can set "Disable key expiry" on the `kestrel` machine so it doesn't drop off the network.
 
-**Bring your data from the Mac**: in the Mac app, Admin → Data & backup → **Back up now**. Then copy the newest `data/backups/workbench-DATE.db` to the server as `data/workbench.db`, *before* the first `docker compose up`. Keyword lists, watches, read/starred, notes, settings and the ransomware history come along. Then quit the Mac app so only one copy fetches feeds.
+**Bring your data from the Mac**: in the Mac app, Settings → Data & backup → **Back up now**. Then copy the newest `data/backups/workbench-DATE.db` to the server as `data/workbench.db`, *before* the first `docker compose up`. Keyword lists, watches, read/starred, notes, settings and the ransomware history come along. Then quit the Mac app so only one copy fetches feeds.
 
 **Day to day:**
 - **Update**: `git pull && docker compose up -d --build`
 - **Lost the token**: `docker compose exec app kestrel --print-token --db /data/workbench.db`
-- **Sign out every device**: Admin → Devices & sign-in, or `docker compose exec app kestrel --new-token --db /data/workbench.db`
+- **Sign out every device**: Settings → Devices & sign-in, or `docker compose exec app kestrel --new-token --db /data/workbench.db`
 - **Allow only one host name** (optional): `CTIWB_ALLOWED_HOSTS=kestrel.<your-tailnet>.ts.net` in the app container's environment.
 - **Backups**: include `data/` in your homelab backup.
 
 ## Backups
 
 - **Automatic**: once a day Kestrel copies the database and configuration to `data/backups/` and keeps the last 14 days. If the folder is empty, for example after a move, it backs up right away.
-- **Manual**: Admin → Data & backup → **Back up now**.
-- **Restore**: quit Kestrel, copy `workbench-DATE.db` over `data/workbench.db`, start Kestrel.
-- **Export / import**: Admin → Data & backup saves settings, feeds, keyword lists and watches as JSON, without articles. Imports match keyword lists by name and translate exported IDs for builder watches. A referenced list cannot be removed while a watch uses it, even when paused. Settings, feeds, lists and watches are committed together. An invalid watch, ambiguous list name or missing mapping cancels the import. Admin reports skipped feeds and lists each skipped watch with the same name and kind as an existing one. Older exports without list IDs need a fresh export if they contain list-based watches.
+- **Manual**: Settings → Data & backup → **Back up now**.
+- **Restore**: first verify the backup under Settings → Data & backup. Quit Kestrel and move `data/workbench.db` together with its `-wal` and `-shm` files to a safe folder. Copy the verified `workbench-DATE.db` to `data/workbench.db`, start Kestrel and check the article and watch counts.
+- **Export / import**: Settings → Data & backup saves settings, feeds, keyword lists and watches as JSON, without articles. Imports match keyword lists by name and translate exported IDs for builder watches. A referenced list cannot be removed while a watch uses it, even when paused. Settings, feeds, lists and watches are committed together. An invalid watch, ambiguous list name or missing mapping cancels the import. The import reports skipped feeds and lists each skipped watch with the same name and kind as an existing one. Older exports without list IDs need a fresh export if they contain list-based watches.
 
 ## Project layout and development
 
@@ -380,11 +387,13 @@ Python 3.11+ with FastAPI, SQLite, httpx and feedparser. The interface is plain 
 | `entities.py` | actors, malware, ransomware groups and products with aliases |
 | `trends.py` | trend counts and profile pages |
 | `ransomware.py` | victims from ransomware.live |
-| `watches.py` | watches: search language, checks after every fetch, full-text option, alert inbox |
+| `watches.py` | watches: search language, checks after every fetch, full-text option |
+| `explanations.py`, `inbox.py` | why an alert matched; inbox filters, counts and read state |
+| `catalog_api.py`, `configuration.py` | catalog routes; configuration export and import |
 | `health.py` | feed health: broken, empty and quiet feeds |
 | `ioc.py` | indicators from text and HTML |
 | `remote.py`, `backup.py`, `settings.py`, `db.py` | device access, backups, settings, database |
-| `static/` | interface: `app.js` (News, Admin), `trends.js`, `watches.js`, `querybuilder.js`, `tools.js` (lookup services), `style.css` |
+| `static/` | interface: `app.js` (News, Settings), `articles.js`, `admin.js`, `trends.js`, `watches.js`, `querybuilder.js`, `catalog.js`, `tools.js` (lookup services), `style.css` |
 | `Dockerfile`, `compose.yaml`, `deploy/` | homelab setup |
 | `tests/` | tests |
 
@@ -399,16 +408,4 @@ uv run --group browser playwright install chromium
 uv run --group browser pytest browser_tests
 ```
 
-The screenshots in `docs/screenshots/` show real public reports from the feeds. The watches in them are examples.
-
-### Reliability
-All time includes retained articles. Unsaved note drafts persist in browser storage until saved. Status polling uses an incremental event cursor. Catalog conflicts are isolated on startup and retained in exports.
-
-### Matching
-Duplicate grouping requires title similarity even with a shared CVE. Source exclusions affect News only. Trend periods extend to 90 days. Watch previews report cached and feed-only coverage. The refresh budget remains 60 pages.
-
-### Daily use and recovery
-Admin → Data shows system health. A successful refresh retrieved at least one feed. Verify a backup there before restoring. Stop Kestrel, move workbench.db and its -wal and -shm files together to a safe folder, copy the verified backup to data/workbench.db, restart and check the article and watch counts. Configuration imports preview inside a rolled-back transaction. Muting keeps inbox alerts.
-
-### Code organization
-Configuration transfer lives in configuration.py. Catalog routes, alert explanations and inbox operations have separate modules. Browser modules include articles.js and admin.js. Run .venv/bin/python -m pytest tests browser_tests with Playwright browsers installed.
+The screenshots and the GIF in `docs/screenshots/` show real public reports from the feeds. The watches in them are examples.

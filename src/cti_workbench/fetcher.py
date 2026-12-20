@@ -161,7 +161,7 @@ async def _check_request(request: httpx.Request) -> None:  # runs for every redi
 async def _get(client: httpx.AsyncClient, url: str, headers: dict | None = None, *, curl: bool = True) -> httpx.Response:
     """curl: on 403, retry once with curl. Some CDNs (e.g. cisa.gov) block Python's TLS fingerprint
     but accept curl. That sidesteps a site's bot filter, so it is used for feeds and the KEV
-    catalog only (Admin setting) and never for article pages."""
+    catalog only (a setting) and never for article pages."""
     resp = await client.get(url, headers=headers or {}, follow_redirects=True)
     if resp.status_code == 403 and curl and shutil.which("curl"):
         # Some CDNs (e.g. cisa.gov) block Python's TLS fingerprint but accept curl.
@@ -199,7 +199,7 @@ async def fetch_feed(db: Database, client: httpx.AsyncClient, feed, keep_days: i
         if resp.status_code == 304:
             status = "not modified"
         elif resp.status_code == 403:
-            status, error = "error", "HTTP 403: the site blocks automated requests" + ("" if curl else " (curl retry is off in Admin → General)")
+            status, error = "error", "HTTP 403: the site blocks automated requests" + ("" if curl else " (curl retry is off in Settings → General)")
         elif resp.status_code >= 400:
             status, error = "error", f"HTTP {resp.status_code}"
         else:

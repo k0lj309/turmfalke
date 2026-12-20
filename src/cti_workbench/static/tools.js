@@ -94,7 +94,7 @@ export const TYPE_LABELS = {
   asn: "ASNs", email: "Emails",
 };
 
-// Set from the Admin page settings: hidden services and the user's own lookups.
+// Set from the Settings page: hidden services and the user's own lookups.
 export const lookupConfig = { disabled: new Set(), custom: [] };
 
 function fill(tpl, type, value) {
@@ -110,7 +110,7 @@ export function lookupLinks(type, value) {
   return [...custom, ...builtin].map(([name, tpl]) => [name, fill(tpl, type, value)]);
 }
 
-// All built-in services with the indicator types they support (for the Admin page).
+// All built-in services with the indicator types they support (for the Settings page).
 export function builtinServices() {
   const map = new Map();
   for (const [type, defs] of Object.entries(LOOKUPS)) {

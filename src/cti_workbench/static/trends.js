@@ -125,7 +125,7 @@ export function initTrends(deps) {
           h("div", { class: "muted small", title: `${entityList.length || "~170"} known actors, malware, ransomware groups and vendors, with their aliases. A name counts at most ${d.per_source_cap} stories per source, so one chatty source can't dominate.` },
             `History from ${d.history_start?.slice(0,10) || "—"} · at most ${d.per_source_cap} per source`,
             d.comparable || !d.history_start ? "" : d.needs_retention
-              ? ` · trend badges need articles kept ${d.needs_retention} days (Admin → General)`
+              ? ` · trend badges need articles kept ${d.needs_retention} days (Settings → General)`
               : ` · trend badges from ${new Date(d.comparable_from).toLocaleDateString(undefined, { day: "numeric", month: "short" })}`)),
         h("span", { class: "spacer" }), h("select", {class:"input", "aria-label":"Collection", onchange:e=>{ st.collection=e.target.value; loadMentions(); }},
           h("option", {value:""}, "All collections"), ...d.collections.map(n=>h("option",{selected:n===st.collection},n))), view, period),

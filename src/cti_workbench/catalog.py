@@ -195,7 +195,7 @@ def organize(c, current, body):
             if eid not in current.records:
                 raise ValueError("Unknown entity")
             if eid in current.held:
-                raise ValueError(f"Resolve the catalog conflict for {current.records[eid]['name']} under Admin → Data first")
+                raise ValueError(f"Resolve the catalog conflict for {current.records[eid]['name']} under Settings → Data first")
             entry = current.records[eid]
             updated = [v for v in entry[field] if v != name]
             if action == "add":

@@ -13,7 +13,7 @@
 <link rel="apple-touch-icon" href="/static/icon-180.png">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'">
 <title>Kestrel</title>
-<link rel="stylesheet" href="/static/style.css?v=reliability-2">
+<link rel="stylesheet" href="/static/style.css?v=settings-gear">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%23ffc81f'/%3E%3Cpath d='M3.5 11l3-3 2 2 4-4.5' stroke='%23141413' stroke-width='2' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
 <script src="/static/theme.js"></script>
 <link rel="stylesheet" href="/static/catalog.css">
@@ -26,7 +26,6 @@
     <button class="tab" data-tab="trends" role="tab">Trends</button>
     <button class="tab" data-tab="watches" role="tab">Watches <span class="pill" id="tab-watch-unread"></span></button>
     <button class="tab" data-tab="catalog" role="tab">Catalog</button>
-    <button class="tab" data-tab="settings" role="tab">Admin <span class="pill warn" id="tab-admin-warn"></span></button>
   </nav>
   <form id="quick-lookup" class="quick" autocomplete="off">
     <span class="quick-icon"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#search"/></svg></span>
@@ -41,6 +40,7 @@
     <button id="btn-notify" class="icon-btn" title="Desktop alerts for new high-priority matches and watch alerts" aria-label="Desktop alerts"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#bell-off"/></svg></button>
     <button id="btn-theme" class="icon-btn" title="Light / dark theme (T)" aria-label="Light or dark theme"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#contrast"/></svg></button>
     <button id="btn-help" class="icon-btn" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#help"/></svg></button>
+    <button id="btn-settings" class="icon-btn" data-tab="settings" title="Settings (,)" aria-label="Settings"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#settings"/></svg><span class="pill warn" id="tab-admin-warn"></span></button>
   </div>
 </header>
 
@@ -125,7 +125,7 @@
 <main id="tab-catalog" class="tabpanel hidden"></main>
 <main id="tab-settings" class="tabpanel admin hidden">
   <nav class="admin-nav" id="admin-nav">
-    <div class="side-title">Admin</div>
+    <div class="side-title">Settings</div>
     <button data-sec="general"><span class="icon"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#settings"/></svg></span>General</button>
     <button data-sec="alerts"><span class="icon"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#bell"/></svg></span>Alerts &amp; digest</button>
     <button data-sec="keywords"><span class="icon"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#tag"/></svg></span>Keyword lists</button>

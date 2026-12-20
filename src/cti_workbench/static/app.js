@@ -66,7 +66,7 @@ const TIER = {
 
 // ---------- tabs & theme -------------------------------------------------------
 function showTab(name) {
-  $$(".tab").forEach((b) => b.classList.toggle("active", b.dataset.tab === name));
+  $$("[data-tab]").forEach((b) => b.classList.toggle("active", b.dataset.tab === name));
   $$(".tabpanel").forEach((p) => p.classList.toggle("hidden", p.id !== `tab-${name}`));
   if (name === "catalog") catalogUI.show();
   if (name === "settings") loadAdmin();
@@ -74,7 +74,7 @@ function showTab(name) {
   if (name === "watches") watchesUI.show();
   closeDrawer();
 }
-$$(".tab").forEach((b) => b.addEventListener("click", () => showTab(b.dataset.tab)));
+$$("[data-tab]").forEach((b) => b.addEventListener("click", () => showTab(b.dataset.tab)));
 
 function applyTheme(setting) {
   state.themeSetting = setting;
@@ -548,7 +548,7 @@ $("#btn-digest").addEventListener("click", async () => {
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   };
   modal(`Digest · last ${DAY_LABEL[days] || days + " days"}`, h("div", {},
-    h("p", { class: "muted small" }, "Matches and KEV CVEs grouped by keyword list, ready to paste into Teams, Slack, OneNote, Obsidian or an email. Change what goes in under Admin → Alerts & digest."),
+    h("p", { class: "muted small" }, "Matches and KEV CVEs grouped by keyword list, ready to paste into Teams, Slack, OneNote, Obsidian or an email. Change what goes in under Settings → Alerts & digest."),
     h("div", { class: "row" },
       h("button", { class: "btn small primary", onclick: () => copy(md, "Digest copied") }, "Copy Markdown"),
       h("button", { class: "btn small", onclick: dl }, "Download .md")),
@@ -716,7 +716,7 @@ const SHORTCUTS = [
   ["S", "Star / unstar"], ["M", "Toggle read"], ["E", "Extract IOCs from the full article"],
   ["L", "Look up an indicator"], ["/", "Search stories"], ["U", "Unread only on / off"],
   ["P  /  N", "Sort by priority / newest"], ["R", "Fetch feeds now"], ["Shift + A", "Mark everything shown as read"],
-  ["1 – 4", "News / Trends / Watches / Admin"], ["T", "Light / dark theme"],
+  ["1 – 4", "News / Trends / Watches / Catalog"], [",", "Settings"], ["T", "Light / dark theme"],
   ["Esc", "Close dialog or article, leave a text field"],
 ];
 function showHelp() {
@@ -741,7 +741,8 @@ document.addEventListener("keydown", (e) => {
   if (k === "1") return showTab("news");
   if (k === "2") return showTab("trends");
   if (k === "3") return showTab("watches");
-  if (k === "4") return showTab("settings");
+  if (k === "4") return showTab("catalog");
+  if (k === ",") return showTab("settings");
   if (k === "?") return showHelp();
   if (k === "r") return doRefresh();
   if (k === "t") return toggleTheme();
