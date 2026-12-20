@@ -24,7 +24,7 @@ def page(tmp_path):
                     break
                 time.sleep(.05)
             assert server.started
-            browser = getattr(pw, os.getenv("WINDHOVER_BROWSER","chromium")).launch()
+            browser = getattr(pw, os.getenv("KESTREL_BROWSER","chromium")).launch()
             tab = browser.new_page(base_url=f"http://127.0.0.1:{sock.getsockname()[1]}")
             tab.set_default_timeout(4000)
             tab.on("pageerror", lambda e: print(e))

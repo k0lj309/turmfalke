@@ -232,6 +232,39 @@ wheels = [
 ]
 
 [[package]]
+name = "kestrel-watch"
+version = "0.1.0"
+source = { editable = "." }
+dependencies = [
+    { name = "fastapi" },
+    { name = "feedparser" },
+    { name = "httpx" },
+    { name = "segno" },
+    { name = "uvicorn" },
+]
+
+[package.dev-dependencies]
+browser = [
+    { name = "playwright" },
+]
+dev = [
+    { name = "pytest" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "fastapi", specifier = ">=0.115" },
+    { name = "feedparser", specifier = ">=6.0" },
+    { name = "httpx", specifier = ">=0.27" },
+    { name = "segno", specifier = ">=1.6.6" },
+    { name = "uvicorn", specifier = ">=0.30" },
+]
+
+[package.metadata.requires-dev]
+browser = [{ name = "playwright", specifier = ">=1.66.1" }]
+dev = [{ name = "pytest", specifier = ">=8.3" }]
+
+[[package]]
 name = "opentelemetry-api"
 version = "1.46.2"
 source = { registry = "https://pypi.org/simple" }
@@ -511,36 +544,3 @@ sdist = { url = "https://files.pythonhosted.org/packages/2c/8f/89bff6f7703a2663a
 wheels = [
     { url = "https://files.pythonhosted.org/packages/0c/91/6f86d2781c752382f77f9b7f1dbbbaafd5172e9cc7b36a9804f99a0d9007/uvicorn-0.58.0-py3-none-any.whl", hash = "sha256:438461e63406d4d7688c70cfe5b83ac9bbb3dae0554e653fe4d154c64665603e", size = 89603, upload-time = "2026-12-16T10:15:26.102Z" },
 ]
-
-[[package]]
-name = "windhover"
-version = "0.1.0"
-source = { editable = "." }
-dependencies = [
-    { name = "fastapi" },
-    { name = "feedparser" },
-    { name = "httpx" },
-    { name = "segno" },
-    { name = "uvicorn" },
-]
-
-[package.dev-dependencies]
-browser = [
-    { name = "playwright" },
-]
-dev = [
-    { name = "pytest" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "fastapi", specifier = ">=0.115" },
-    { name = "feedparser", specifier = ">=6.0" },
-    { name = "httpx", specifier = ">=0.27" },
-    { name = "segno", specifier = ">=1.6.6" },
-    { name = "uvicorn", specifier = ">=0.30" },
-]
-
-[package.metadata.requires-dev]
-browser = [{ name = "playwright", specifier = ">=1.66.1" }]
-dev = [{ name = "pytest", specifier = ">=8.3" }]

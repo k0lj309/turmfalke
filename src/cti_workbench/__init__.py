@@ -1,1 +1,1 @@
-"""Windhover: personal threat-intel monitoring."""
+"""Kestrel: personal threat-intel monitoring."""

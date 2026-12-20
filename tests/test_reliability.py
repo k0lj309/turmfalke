@@ -231,7 +231,8 @@ def test_old_list_colours_move_to_current_palette(tmp_path):
     assert again.get_meta("palette_v3") == "1"
 
 
-def test_export_uses_new_name_and_old_exports_still_import(client):
+def test_exports_from_earlier_names_still_import(client):
     exported = client.get("/api/admin/export").json()
-    assert exported["app"] == "windhover"
-    assert client.post("/api/admin/import/preview", json=exported | {"app": "kestrel"}).is_success
+    assert exported["app"] == "kestrel"
+    for app in ("windhover", "cti-workbench"):
+        assert client.post("/api/admin/import/preview", json=exported | {"app": app}).is_success
