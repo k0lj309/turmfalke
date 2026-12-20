@@ -20,6 +20,7 @@ from fastapi import Body, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
+from . import __version__
 from . import backup, fetcher, health, ioc, ransomware, remote, trends, watches
 from . import catalog_api
 from .configuration import export_config, apply_import, _terms
@@ -662,6 +663,7 @@ def create_app(
     @app.get("/api/status")
     def status(since: str | None = None, cursor: int | None = None):
         out: dict[str, Any] = {
+            "version": __version__,
             "last_refresh": db.get_meta("last_refresh"),
             "refreshing": state["refreshing"],
             "kev_count": int(db.get_meta("kev_count") or 0),

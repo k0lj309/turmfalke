@@ -32,6 +32,7 @@ Which vulnerabilities affect the products you use? Which groups are targeting yo
 - [Homelab (Docker + Tailscale)](#homelab-docker--tailscale)
 - [Backups](#backups)
 - [Project layout and development](#project-layout-and-development)
+- [Updates and releases](#updates-and-releases)
 - [Contributing](#contributing)
 - [License](#license)
 
@@ -234,7 +235,7 @@ Turmfalke sends **nothing** to vendors, analytics services or its developer. The
 
 | Destination | When | What is sent |
 |---|---|---|
-| The feeds (list under Settings → Feeds) | on every fetch | a plain request for the feed address. User-Agent: `turmfalke/0.1 (personal RSS reader)`. No cookies. If a site refuses with HTTP 403, Turmfalke retries once with `curl`; some sites (e.g. cisa.gov) block Python's network library but not curl. That sidesteps the site's filter, so it can be turned off under Settings → General ("Retry blocked feeds with curl"), and it is never used for article pages. |
+| The feeds (list under Settings → Feeds) | on every fetch | a plain request for the feed address. User-Agent: `turmfalke/<version> (personal RSS reader)`. No cookies. If a site refuses with HTTP 403, Turmfalke retries once with `curl`; some sites (e.g. cisa.gov) block Python's network library but not curl. That sidesteps the site's filter, so it can be turned off under Settings → General ("Retry blocked feeds with curl"), and it is never used for article pages. |
 | CISA (`cisa.gov`) | at most every 12 hours | a request for the public KEV catalog |
 | ransomware.live (`www.ransomware.live`) | on every fetch | a plain request for its public RSS feed of new victims |
 | FIRST EPSS (`api.first.org`) | when you open an article that names CVEs, or the Trends tab lists CVEs; cached for 24 hours | **only the CVE IDs**, e.g. `CVE-2026-1234` |
@@ -410,6 +411,16 @@ uv run --group browser pytest browser_tests
 ```
 
 The screenshots and the GIF in `docs/screenshots/` show real public reports from the feeds. The watches in them are examples. `uv run --group browser python scripts/screenshots.py` records them again from a fresh demo instance (needs network access and ffmpeg), and `scripts/render_icons.py` renders the app icons from `static/logo.svg`.
+
+## Updates and releases
+
+Turmfalke never checks for updates by itself. To hear about new versions, choose **Watch → Custom → Releases** on GitHub. What changed is in the [changelog](CHANGELOG.md) and on the [releases page](https://github.com/k0lj309/turmfalke/releases); the version you run is at the bottom of the shortcut help (`?`).
+
+- **Update locally**: `git pull`, then start Turmfalke again. Your data in `data/` stays as it is.
+- **Update the homelab**: `git pull && docker compose up -d --build`.
+- **Versions**: while on 0.x, the middle number goes up for new features or visible changes (0.2.0) and the last one for fixes (0.1.1). Release notes say when an update needs a manual step.
+
+**Cutting a release** (maintainers): add the changes under "Unreleased" in `CHANGELOG.md`, then run `uv run python scripts/release.py X.Y.Z` on a clean `main`. It sets the version, dates the changelog, tags `vX.Y.Z` and pushes; GitHub Actions runs the tests and publishes the release with those notes.
 
 ## Contributing
 

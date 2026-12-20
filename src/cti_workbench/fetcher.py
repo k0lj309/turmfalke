@@ -17,12 +17,13 @@ import feedparser
 import httpx
 
 from . import health
+from . import __version__
 from .db import Database
 from .ioc import html_to_text
 
 log = logging.getLogger("cti_workbench")
 
-UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) turmfalke/0.1 (personal RSS reader)"
+UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) turmfalke/" + __version__ + " (personal RSS reader)"
 KEV_URL = "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
 EPSS_URL = "https://api.first.org/data/v1/epss"
 MAX_BYTES = 12 * 1024 * 1024

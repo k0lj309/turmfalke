@@ -637,6 +637,7 @@ async function pollStatus() {
       $("#status-dot").className = "sdot" + (s.refreshing ? " busy" : "");
       $("#status-text").textContent = s.refreshing ? "Fetching feeds…" : `Updated ${ago(s.last_refresh)}`;
     }
+    state.version = s.version;
     $("#status-text").title = `${s.articles} articles stored · ${s.kev_count} KEV CVEs · auto-refresh every ${s.refresh_minutes} min`;
     const changed = s.last_refresh && s.last_refresh !== state.lastRefresh;
     const first = state.lastRefresh === null;
@@ -718,7 +719,10 @@ const SHORTCUTS = [
   ["Esc", "Close dialog or article, leave a text field"],
 ];
 function showHelp() {
-  modal("Keyboard shortcuts", h("table", { class: "shortcuts" }, ...SHORTCUTS.map(([k, d]) => h("tr", {}, h("td", {}, h("span", { class: "kbd" }, k)), h("td", {}, d)))));
+  modal("Keyboard shortcuts", h("div", {},
+    h("table", { class: "shortcuts" }, ...SHORTCUTS.map(([k, d]) => h("tr", {}, h("td", {}, h("span", { class: "kbd" }, k)), h("td", {}, d)))),
+    state.version ? h("p", { class: "muted small" }, `Turmfalke ${state.version} · `,
+      h("a", { href: "https://github.com/k0lj309/turmfalke/releases", target: "_blank", rel: "noopener noreferrer" }, "release notes")) : null));
 }
 $("#btn-help").addEventListener("click", showHelp);
 $("#modal-close").addEventListener("click", closeModal);

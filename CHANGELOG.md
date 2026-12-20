@@ -1,0 +1,17 @@
+# Changelog
+
+All notable changes to Turmfalke. Versions follow [Semantic Versioning](https://semver.org/): while on 0.x, the middle number goes up for new features or visible changes and the last one for fixes.
+
+## Unreleased
+
+## 0.1.0 – 2026-12-20
+
+First public release.
+
+- **News**: about 35 public feeds (news, CERTs, research) in one list, ranked by your keyword lists and CISA KEV, with duplicates folded and a "why you're seeing this" for every story.
+- **Trends**: the most-named actors, malware, ransomware groups, vendors and CVEs over 7–90 days, a heatmap, and profiles with sources, aliases and indicators from full reports.
+- **Ransomware victims** from the ransomware.live RSS feed, filtered by country and group.
+- **Watches**: query builder, text search, actor/malware, ransomware victims (including your own company, supplier or domain names) and CISA KEV, with one inbox and desktop notifications.
+- **Catalog** (in Settings) of 174 actors, malware families, ransomware groups and products with about 400 aliases, editable locally.
+- **Indicator lookup** for defanged IPs, domains, URLs, hashes, CVEs and ATT&CK IDs with links to about 35 lookup services.
+- Feed health checks, daily backups, configuration export/import, phone access and a Docker + Tailscale homelab setup.
