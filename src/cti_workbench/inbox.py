@@ -1,15 +1,16 @@
 """Alert paging, filtering and read state."""
 import json
+from datetime import timedelta
 
 from fastapi import Body, HTTPException
 
 from .explanations import details
-from .watches import unread
+from .watches import _iso, _now, unread
 
 
 def register(r, db, entity_index):
     @r.get("/api/alerts")
-    def list_alerts(watch: int | None = None, unread_only: bool = False, limit: int = 100, cursor: str | None = None, sort: str = "newest", kind: str = "", start: str = "", end: str = ""):
+    def list_alerts(watch: int | None = None, unread_only: bool = False, limit: int = 100, cursor: str | None = None, sort: str = "newest", kind: str = "", start: str = "", end: str = "", recent: bool = False):
         where, params = ["w.enabled = 1"], []
         if watch:
             where, params = ["a.watch_id = ?"], [watch]
@@ -24,6 +25,18 @@ def register(r, db, entity_index):
         if end:
             where.append("a.created<=?")
             params.append(end+"T23:59:59.999999Z")
+        briefing = None
+        if recent:
+            where.append("a.created >= ?")
+            params.append(_iso(_now() - timedelta(hours=24)))
+            if cursor is None:
+                # A single item may have triggered several watches.
+                counts = db.query(
+                    "SELECT CASE WHEN a.ref LIKE 'kev:%' THEN 'kev' "
+                    "WHEN a.ref LIKE 'rv:%' THEN 'ransom' ELSE 'news' END AS category, "
+                    "COUNT(DISTINCT a.ref) AS n FROM alerts a JOIN watches w ON w.id=a.watch_id "
+                    f"WHERE {' AND '.join(where)} GROUP BY category", params)
+                briefing = {row["category"]: row["n"] for row in counts}
         order = {"oldest": "a.created, a.happened, a.id", "watch": "w.name COLLATE NOCASE, a.id"}.get(
             sort, "a.created DESC, a.happened DESC, a.id DESC")
         # Carry the actual sort keys so deleting the last row cannot strand the next page.
@@ -55,7 +68,7 @@ def register(r, db, entity_index):
             next_cursor = json.dumps([rows[-1][k] for k in fields])
         items = [dict(x) | {"read": bool(x["read"]), "article": bool(x["article"])} for x in rows]
         details(db, items, entity_index)
-        return {"items": items, "next_cursor": next_cursor, "unread": unread(db)}
+        return {"briefing": briefing, "items": items, "next_cursor": next_cursor, "unread": unread(db)}
 
     @r.post("/api/alerts/read")
     def mark_read(body: dict = Body(...)):

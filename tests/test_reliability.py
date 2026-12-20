@@ -198,3 +198,23 @@ def test_interrupted_seed_does_not_duplicate_lists(tmp_path, monkeypatch):
     monkeypatch.setattr(dbmod, "_put_meta", real)
     fresh = dbmod.Database(tmp_path / "w.db")
     assert fresh.one("SELECT COUNT(*) AS n FROM keyword_lists")["n"] == len(dbmod.DEFAULT_KEYWORD_LISTS)
+
+
+def test_recent_alerts_count_unique_items_across_pages(client):
+    from datetime import timedelta
+
+    now = watches._now()
+    ids = [client.post("/api/watches", json={
+        "name": name, "kind": "query", "spec": {"q": name}
+    }).json()["id"] for name in ("alpha", "beta")]
+    with client.app.state.db.tx() as con:
+        con.executemany(
+            "INSERT INTO alerts(watch_id,ref,title,happened,created) VALUES(?,?,'test','2024',?)",
+            [(ids[i], ref, watches._iso(now - timedelta(hours=age))) for i, ref, age in
+             [(0, "story", 1), (1, "story", 2), (0, "old", 25), (1, "rv:1", 3), (0, "kev:1", 4)]])
+    page = client.get("/api/alerts?recent=true&limit=1").json()
+    assert page["briefing"] == {"news": 1, "kev": 1, "ransom": 1}
+    assert len(page["items"]) == 1 and page["next_cursor"]
+    scoped = client.get(f"/api/alerts?recent=true&watch={ids[0]}").json()
+    assert scoped["briefing"] == {"news": 1, "kev": 1}
+    assert len(scoped["items"]) == 2

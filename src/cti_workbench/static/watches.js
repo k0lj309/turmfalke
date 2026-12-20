@@ -69,14 +69,17 @@ export function initWatches({ openArticle, openLookup, openEntity, categories, s
           if (!w.enabled) li.classList.add("paused");
           return li;
         })),
-      st.watches.length ? null : h("div", { class: "w-intro" },
-        h("p", {}, "A watch is a saved search. When a refresh brings something new that matches, it lands in the inbox, and with desktop alerts on (bell) you get a notification."),
-        h("ul", {},
-          h("li", {}, h("b", {}, "Search: "), "e.g. (Fortinet OR FortiGate) AND zero-day"),
-          h("li", {}, h("b", {}, "Actor / malware: "), "every story naming APT28, Akira, …"),
-          h("li", {}, h("b", {}, "Ransomware victims: "), "new leak-site posts for DE, AT, CH or your sector"),
-          h("li", {}, h("b", {}, "CISA KEV: "), "your vendors or a CVE added to KEV")),
-        h("p", { class: "muted small" }, "Shortcuts: the Watch buttons next to the News search, on actor profiles and on the ransomware page.")),
+      h("details", { class: "w-intro", open: !st.watches.length },
+        h("summary", {}, "Watch templates"),
+        h("p", {}, "Choose an example, adjust the terms and test it before saving."),
+        h("div", { class: "w-templates" },
+          ...[
+            ["Exploited vulnerabilities", "kev", { terms: ["Microsoft", "Fortinet", "Ivanti"] }],
+            ["VPN zero-days", "query", { q: '(FortiGate OR "Ivanti Connect Secure" OR NetScaler) AND (zero-day OR "actively exploited")' }],
+            ["Regional ransomware", "ransom", { countries: settings()?.ransom_countries || ["DE", "AT", "CH"] }],
+            ["Identity attacks", "query", { q: '("Entra ID" OR Okta) AND (phishing OR "token theft" OR "MFA bypass")' }],
+          ].map(([name, kind, spec]) => h("button", { class: "btn small",
+            onclick: () => open(null, { name, kind, spec }) }, name)))),
     ].filter(Boolean));
   }
 
@@ -87,8 +90,14 @@ export function initWatches({ openArticle, openLookup, openEntity, categories, s
     const q = new URLSearchParams({ unread_only: st.unreadOnly });
     if (st.sel) q.set("watch", st.sel);
     for (const k of ["kind","sort","start","end"]) if (st[k]) q.set(k,st[k]);
+    if (st.recent) q.set("recent", "true");
+    const filtered = st.recent || st.kind || st.start || st.end || st.unreadOnly;
+    const reset = () => {
+      Object.assign(st, { recent: false, kind: "", start: "", end: "", unreadOnly: false });
+      renderInbox();
+    };
     const filter = (k,label,options) => {
-      const attrs = {class:"btn small", "aria-label":label, title:label, onchange:e=>{st[k]=e.target.value; renderInbox();}};
+      const attrs = {class:"btn small", "aria-label":label, title:label, onchange:e=>{if (!options) st.recent = false; st[k]=e.target.value; renderInbox();}};
       return options ? h("select",attrs,...options.map(([value,text])=>h("option",{value,selected:st[k]===value},text)))
         : h("input",{...attrs,type:"date",value:st[k]||""});
     };
@@ -116,24 +125,33 @@ export function initWatches({ openArticle, openLookup, openEntity, categories, s
         if (!r.next_cursor) more.remove();
       } finally { more.disabled = false; }
     }}, "Load more");
-    $("#w-inbox").replaceChildren(
+    $("#w-inbox").replaceChildren(...[
       h("div", { class: "w-head" },
         h("div", {}, h("h1", {}, w ? w.name : "All alerts"),
           w ? h("div", { class: "muted small" }, `${KIND[w.kind].label} · ${describe(w)}${w.enabled ? "" : " · paused"}`) : null),
-        h("span", { class: "spacer" }), seg, markAll,
+        h("span", { class: "spacer" }), seg, filtered ? h("button", { class: "btn small", onclick: reset }, "Clear filters") : markAll,
         w ? h("button", { class: "btn small", onclick: () => open(w) }, icon("pencil"), "Edit") : null),
       w ? h("div",{class:"w-head muted small"}, "Checked "+ago(w.checked)+" · Last match "+(w.last_match?ago(w.last_match):"never"),
         h("button",{class:"btn small",onclick:()=>open(null,{...w,name:w.name+" copy"})},"Duplicate watch"),
         muted ? mute(0) : [mute(24),mute(168)]) : null,
-      h("div",{class:"w-head"},filter("sort","Sort",[["newest","Newest"],["oldest","Oldest"],["watch","Watch name"]]),
+      h("div",{class:"w-head"},
+        h("button", { class: "btn small" + (st.recent ? " primary" : ""), "aria-pressed": String(!!st.recent),
+          onclick: () => { st.start = st.end = ""; st.recent = !st.recent; renderInbox(); } }, "Last 24 hours"),
+        filter("sort","Sort",[["newest","Newest"],["oldest","Oldest"],["watch","Watch name"]]),
         filter("kind","Watch type",[["","All types"],...KINDS]),"From",filter("start","From"),"To",filter("end","To")),
+      r.briefing ? h("section", { class: "w-brief" },
+        h("strong", {}, "Last 24 hours · unique items"),
+        h("div", { class: "w-counts" }, ...[["news", "News"], ["kev", "KEV additions"], ["ransom", "Ransomware claims"]]
+          .map(([key, label]) => h("span", {}, h("b", {}, String(r.briefing[key] || 0)), " ", label))),
+        h("div", { class: "muted small" }, "Based on inbox arrival, including backfills. Each matching watch appears below.")) : null,
       r.items.length
         ? h("ul", { class: "w-alerts" }, ...r.items.map((a) => alertRow(a, !st.sel)))
+        : filtered ? h("div", { class: "empty-state" }, "No alerts match these filters.")
         : h("div", { class: "empty-state" }, h("div", { class: "big" }, st.watches.length ? "Nothing here yet" : "No watches yet"),
-            st.watches.length ? h("p", {}, "A watch alerts on what arrives after you create it, so new hits appear after the next feed refresh.") : "Create one with “+ New watch”.",
+            st.watches.length ? h("p", {}, "A watch alerts on what arrives after you create it, so new hits appear after the next feed refresh.") : "Choose a watch template or start with “+ New watch”.",
             st.watches.length && !st.unreadOnly ? backfillBtn(w ? [w] : st.watches.filter((x) => x.enabled)) : null),
       r.next_cursor ? more : null,
-    );
+    ].filter(Boolean));
   }
 
   // Fill the inbox with real matches from the last week: see what a watch catches without waiting.

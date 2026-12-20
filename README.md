@@ -7,7 +7,7 @@
 <p align="center"><b>Personal threat-intel monitoring from public sources</b><br>
 News · Trends · Ransomware victims · Watches · Catalog</p>
 
-A personal tool for day-to-day threat-intelligence work. Kestrel collects security news, CERT advisories and vendor research in one place and ranks them by your own keywords. It shows which actors and vulnerabilities are being talked about, and it alerts you when something new matches one of your saved searches.
+Which vulnerabilities affect the products you use? Which groups are targeting your sector? Kestrel brings security news, CERT advisories, research and ransomware claims into one local dashboard. Set up watches for your products, region and threat actors, then review the last 24 hours in one inbox.
 
 - Uses **public sources only**. No account, no API key, no connection to commercial TI platforms.
 - Runs **locally on your Mac** (`127.0.0.1`) or **in your own homelab**, reachable only through your private Tailscale network.
@@ -81,7 +81,13 @@ The first fetch of all feeds takes about 30 seconds. After that Kestrel fetches 
 
 Options: `--port 8765`, `--no-browser`, `--db path/to/file.db`, `--refresh-minutes N`. The old command `cti-workbench` still works.
 
-**Adjust first**: under Admin → **Keyword lists**, "My tech stack (edit me)" and "My sector (edit me)" are placeholders. Put your products and your sector there. Then three watches are worth creating: your vendors in KEV, your countries and sector in ransomware victims, and the actors that matter most to you.
+### Your first watch
+
+1. Open **Watches → Watch templates** and choose **Exploited vulnerabilities**. Replace the sample vendors with your own, one per line.
+2. Select **Test on the last 30 days** after the first refresh. Adjust your terms, then choose **Create watch**. Leave the seven-day option checked to populate the inbox immediately.
+3. Select **All alerts → Last 24 hours** to review news, CISA KEV additions and ransomware claims. The counts use inbox arrival time, so older items added by backfill count too. Each item counts once across matching watches. The list shows each watch match separately.
+
+For regional monitoring, try **Regional ransomware** and check the country codes before saving. For the News ranking, replace the sample tech stack and sector under **Settings → Keyword lists**.
 
 ## What an alert looks like
 

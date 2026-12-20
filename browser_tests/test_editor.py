@@ -245,3 +245,22 @@ def test_inbox_and_catalog_undo(page, tmp_path):
     click("Apply")
     click("Undo")
     expect(page.get_by_label("Filter by tag")).to_be_hidden()
+
+
+def test_watch_templates_and_briefing(page):
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.goto("/")
+    page.locator('[data-tab="watches"]').first.click()
+    for name in ("VPN zero-days", "Regional ransomware", "Identity attacks", "Exploited vulnerabilities"):
+        page.locator(".w-intro").evaluate("el => el.open = true")
+        page.get_by_role("button", name=name, exact=True).click()
+        with page.expect_response("**/api/watches/preview") as preview:
+            page.get_by_text("Test on the last 30 days", exact=True).click()
+        assert preview.value.ok
+        page.get_by_text("Create watch", exact=True).click()
+        expect(page.locator(".w-head h1")).to_have_text(name)
+    page.get_by_text("Last 24 hours", exact=True).click()
+    expect(page.locator(".w-brief")).to_contain_text("0 KEV additions")
+    expect(page.locator("#w-inbox").get_by_text("Mark all read", exact=True)).to_have_count(0)
+    page.locator("#w-inbox").get_by_text("Clear filters", exact=True).click()
+    expect(page.locator(".w-brief")).to_have_count(0)
