@@ -32,7 +32,7 @@ Which vulnerabilities affect the products you use? Which groups are targeting yo
 
 ## What it does
 
-Turmfalke has four tabs: **News**, **Trends**, **Watches** and **Catalog**. **Settings** open from the gear icon at the top right.
+Turmfalke has three tabs: **News**, **Trends** and **Watches**. **Settings**, including the **Catalog**, open from the gear icon at the top right.
 
 **News**: about 35 feeds in one list, sorted by priority.
 - Sources: news sites (BleepingComputer, The Record, heise Security …), CERTs (CISA, CERT-Bund, CERT.at, NCSC UK, SANS ISC) and research blogs (Unit 42, Talos, Google Threat Intelligence, Microsoft, CrowdStrike, Sekoia …).
@@ -52,7 +52,7 @@ Turmfalke has four tabs: **News**, **Trends**, **Watches** and **Catalog**. **Se
 
 ![Alert inbox with matches from several watches](docs/screenshots/watches-inbox.png)
 
-**Catalog** lets you search threat actors, malware, ransomware groups and vendors or products by name or alias. Filter by type, tag or collection. Article counts cover the last 30 days of enabled news feeds and exclude the ransomware tracker. The table starts with the most mentioned entities. Click a heading to sort, or use the sort menu on small screens. Turmfalke remembers the sidebar filter, tag and sort order in your browser. Select a row to see its aliases, collections, watches and recent stories. Choose **Profile** for the full history.
+**Catalog** (Settings → Catalog, key `4`) lets you search threat actors, malware, ransomware groups and vendors or products by name or alias. Filter by type, tag or collection. Article counts cover the last 30 days of enabled news feeds and exclude the ransomware tracker. The table starts with the most mentioned entities. Click a heading to sort, or use the sort menu on small screens. **Filters** opens the type, activity and collection filters. Turmfalke remembers the filter, tag and sort order in your browser. Select a row to see its aliases, collections, watches and recent stories. Choose **Profile** for the full history.
 
 - **Watches** counts active entity and builder watches that include a positive entity, type or collection condition. Additional conditions still apply. Text searches and exclusions are outside this count.
 - Use **New collection** to create an empty collection. Select rows to add or remove tags and memberships together. Renaming a collection updates saved references. **Watch collection** follows changing membership. **Watch selected** uses the current selection of up to 40 entities.
@@ -276,7 +276,7 @@ So you know what you can rely on and what you can't:
 
 - **Headline and summary only**: recognition, trends and keyword lists see what the feed delivers, usually a short teaser. Anything that appears only deep in the article is missed, unless a watch reads the full story or you fetch it with `E`.
 - **Full text is a best effort**: some sites block automated visits or load the story with JavaScript; then the watch only sees the teaser. Pages that name many actors in passing (overviews, "how to" guides) can match too.
-- **The name catalog is curated**: Turmfalke recognises groups listed in the built-in catalog or added locally through Catalog. Generic words like "Russian" or "China-nexus" are deliberately not mapped to an actor.
+- **The name catalog is curated**: Turmfalke recognises groups listed in the built-in catalog or added locally under Settings → Catalog. Generic words like "Russian" or "China-nexus" are deliberately not mapped to an actor.
 - **Ransomware data is criminals' claims**: it comes from leak sites (via ransomware.live). It isn't verified and can be duplicated, wrong or late.
 - **Trends need history**: there are no comparison figures in the first weeks.
 - **Alerts only while Turmfalke runs**: watches are checked on every fetch, so only while the app is running. Desktop notifications need an open browser tab. There are no push notifications to the phone.
@@ -296,7 +296,8 @@ A typical morning:
 
 | Key | Action |
 |---|---|
-| `1` `2` `3` `4` | News / Trends / Watches / Catalog |
+| `1` `2` `3` | News / Trends / Watches |
+| `4` | Catalog (in Settings) |
 | `,` | Settings |
 | `j` `k` (or ↓ ↑) | next / previous article |
 | `o` / Enter | open the article in a new tab |

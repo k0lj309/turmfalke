@@ -25,7 +25,6 @@
     <button class="tab active" data-tab="news" role="tab">News <span class="pill" id="tab-unread"></span></button>
     <button class="tab" data-tab="trends" role="tab">Trends</button>
     <button class="tab" data-tab="watches" role="tab">Watches <span class="pill" id="tab-watch-unread"></span></button>
-    <button class="tab" data-tab="catalog" role="tab">Catalog</button>
   </nav>
   <form id="quick-lookup" class="quick" autocomplete="off">
     <span class="quick-icon"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#search"/></svg></span>
@@ -75,21 +74,23 @@
         <input id="search" type="search" placeholder="Search titles, summaries, notes" spellcheck="false">
         <span class="kbd">/</span>
       </div>
+      <span id="list-count" class="muted"></span>
+      <div class="list-actions">
+        <button id="btn-markall" class="icon-btn" title="Mark everything shown as read (Shift+A)" aria-label="Mark all read"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#check-all"/></svg></button>
+        <button id="btn-watch" class="icon-btn" title="Watch this search: alerts for new matches" aria-label="Watch this search"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#bell"/></svg></button>
+        <button id="btn-digest" class="icon-btn" title="Digest: Markdown summary of the matches" aria-label="Digest"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#file"/></svg></button>
+      </div>
+    </div>
+    <div class="toolbar sub">
       <div class="seg" id="days" role="group" aria-label="Time window">
         <button data-v="1">24h</button><button data-v="3">3d</button><button data-v="7">7d</button><button data-v="30">30d</button><button data-v="0">All time</button>
       </div>
       <div class="seg" id="sort" role="group" aria-label="Sort">
         <button data-v="priority" title="Most important first">Priority</button><button data-v="newest" title="Newest first">Newest</button>
       </div>
-    </div>
-    <div class="toolbar sub">
-      <label class="switch" title="Only unread (U)"><input type="checkbox" id="unread"><span></span>Unread only</label>
-      <label class="switch" title="Fold the same story from several sites into one row"><input type="checkbox" id="group" checked><span></span>Group duplicates</label>
       <span class="spacer"></span>
-      <span id="list-count" class="muted"></span>
-      <button id="btn-markall" class="btn small ghost" title="Mark everything shown as read (Shift+A)"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#check-all"/></svg>Mark all read</button>
-      <button id="btn-watch" class="btn small ghost" title="Watch this search: alerts for new matches"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#bell"/></svg>Watch</button>
-      <button id="btn-digest" class="btn small" title="Markdown summary of the matches">Digest</button>
+      <label class="switch" title="Only unread (U)"><input type="checkbox" id="unread"><span></span>Unread</label>
+      <label class="switch" title="Fold the same story from several sites into one row"><input type="checkbox" id="group" checked><span></span>Group</label>
     </div>
     <ul id="articles" class="articles" tabindex="0"></ul>
   </section>
@@ -122,13 +123,13 @@
 </main>
 
 <!-- ADMIN -->
-<main id="tab-catalog" class="tabpanel hidden"></main>
 <main id="tab-settings" class="tabpanel admin hidden">
   <nav class="admin-nav" id="admin-nav">
     <div class="side-title">Settings</div>
     <button data-sec="general"><span class="icon"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#settings"/></svg></span>General</button>
     <button data-sec="alerts"><span class="icon"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#bell"/></svg></span>Alerts &amp; digest</button>
     <button data-sec="keywords"><span class="icon"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#tag"/></svg></span>Keyword lists</button>
+    <button data-sec="catalog"><span class="icon"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#scope"/></svg></span>Catalog</button>
     <button data-sec="feeds"><span class="icon"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#rss"/></svg></span>Feeds <span class="pill warn" id="nav-feeds-warn"></span></button>
     <button data-sec="lookups"><span class="icon"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#search"/></svg></span>Lookups</button>
     <button data-sec="phone"><span class="icon"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#phone"/></svg></span>Phone access</button>
@@ -137,6 +138,10 @@
   </nav>
 
   <div class="admin-body">
+    <section class="admin-sec" data-sec="catalog">
+      <header class="sec-title"><h1>Catalog</h1><p class="muted">The actors, malware, ransomware groups and products Turmfalke recognises. Adjust names and aliases if you need to.</p></header>
+      <div id="tab-catalog" class="catalog-embed"></div>
+    </section>
     <section class="admin-sec" data-sec="general">
       <header class="sec-title"><h1>General</h1><p class="muted">How the app fetches, stores and shows news.</p></header>
       <div class="card"><h2>Fetching &amp; storage</h2><div class="fields" id="f-fetch"></div></div>

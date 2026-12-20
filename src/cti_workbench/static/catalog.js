@@ -31,6 +31,7 @@ export function initCatalog(profile, onSave, watch) {
   const results = h("div", { class: "catalog-results" });
   const bulk = h("div", { class: "catalog-tools cat-bulk" });
   const count = h("span", { class: "muted small" });
+  const groupTools = h("span", { class: "catalog-tools cat-group-tools" });
   const search = h("input", { class: "input", type: "search", placeholder: "Search names or aliases", oninput: changeFilter });
   const tag = select("Filter by tag", {});
   tag.onchange = changeFilter;
@@ -40,7 +41,7 @@ export function initCatalog(profile, onSave, watch) {
   const title = h("h2", {}, "Catalog");
   const filters = button("Filters", () => nav.classList.toggle("open"), "cat-filters");
   box.append(nav, h("div", { class: "cat-main" },
-    h("div", { class: "catalog-tools" }, title, count, h("span", { class: "spacer" }), button("+ Add entity", () => edit({}), "primary")),
+    h("div", { class: "catalog-tools" }, title, count, groupTools, h("span", { class: "spacer" }), button("+ Add entity", () => edit({}), "primary")),
     h("div", { class: "catalog-tools cat-search" }, filters, search, tag, order,
       button("Reset", () => { filter = "all"; search.value = tag.value = ""; changeFilter(); }, "ghost")),
     bulk, results), panel);
@@ -89,7 +90,7 @@ export function initCatalog(profile, onSave, watch) {
     ];
     const current = groups.flatMap(g => g[1]).find(g => g[0] === filter) || groups[0][1][0];
     filter = current[0];
-    title.textContent = filter === "all" ? "Intelligence catalog" : current[1];
+    title.textContent = filter === "all" ? "All entities" : current[1];
     nav.replaceChildren(button("Close filters", () => nav.classList.remove("open"), "cat-filters"));
     for (const [label, items] of groups) {
       nav.append(h("div", { class: "eyebrow" }, label));
@@ -101,9 +102,9 @@ export function initCatalog(profile, onSave, watch) {
       }
     }
     nav.append(button("+ New collection", () => organize("create"), "ghost"));
-    if (filter.startsWith("collection:")) nav.append(h("div", { class: "catalog-tools" },
+    groupTools.replaceChildren(...(filter.startsWith("collection:") ? [
       button("Watch collection", () => watch({ kind: "builder", spec: { rows: [{ op: "any", items: [{ t: "collection", name: current[1] }] }] } })),
-      button("Rename", () => organize("rename")), button("Delete", () => organize("delete"))));
+      button("Rename", () => organize("rename")), button("Delete", () => organize("delete"))] : []));
     return current[2];
   }
 

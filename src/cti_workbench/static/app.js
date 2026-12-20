@@ -68,7 +68,10 @@ const TIER = {
 function showTab(name) {
   $$("[data-tab]").forEach((b) => b.classList.toggle("active", b.dataset.tab === name));
   $$(".tabpanel").forEach((p) => p.classList.toggle("hidden", p.id !== `tab-${name}`));
-  if (name === "catalog") catalogUI.show();
+  if (name === "catalog") {  // the Catalog lives in Settings
+    state.adminSec = "catalog";
+    return showTab("settings");
+  }
   if (name === "settings") loadAdmin();
   if (name === "trends") trendsUI.show();
   if (name === "watches") watchesUI.show();
@@ -718,7 +721,7 @@ const SHORTCUTS = [
   ["S", "Star / unstar"], ["M", "Toggle read"], ["E", "Extract IOCs from the full article"],
   ["L", "Look up an indicator"], ["/", "Search stories"], ["U", "Unread only on / off"],
   ["P  /  N", "Sort by priority / newest"], ["R", "Fetch feeds now"], ["Shift + A", "Mark everything shown as read"],
-  ["1 – 4", "News / Trends / Watches / Catalog"], [",", "Settings"], ["T", "Light / dark theme"],
+  ["1 – 3", "News / Trends / Watches"], ["4", "Catalog (in Settings)"], [",", "Settings"], ["T", "Light / dark theme"],
   ["Esc", "Close dialog or article, leave a text field"],
 ];
 function showHelp() {
@@ -858,7 +861,7 @@ function showAdminSec(sec) {
   savePrefs();
   $$("#admin-nav button").forEach((b) => b.classList.toggle("active", b.dataset.sec === sec));
   $$(".admin-sec").forEach((el) => el.classList.toggle("hidden", el.dataset.sec !== sec));
-  ({ general: renderGeneral, alerts: renderAlerts, keywords: renderKeywordEditor, feeds: renderFeeds, lookups: renderLookups, phone: renderPhone, data: renderData })[sec]?.();
+  ({ general: renderGeneral, alerts: renderAlerts, keywords: renderKeywordEditor, feeds: renderFeeds, lookups: renderLookups, phone: renderPhone, data: renderData, catalog: () => catalogUI.show() })[sec]?.();
 }
 $$("#admin-nav button").forEach((b) => b.addEventListener("click", () => showAdminSec(b.dataset.sec)));
 

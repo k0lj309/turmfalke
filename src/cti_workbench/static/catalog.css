@@ -62,3 +62,14 @@
 @media (max-width: 700px) {
   .cat-nav.open, .cat-detail { bottom: calc(58px + env(safe-area-inset-bottom)); }
 }
+
+/* In Settings: the catalog's own filter sidebar opens from "Filters", next to the Settings menu */
+#tab-catalog.catalog-embed { overflow: visible; min-height: 60vh; }
+.catalog-embed .cat-nav { display: none; }
+.catalog-embed .cat-nav.open { display: block; position: absolute; inset: 0 auto 0 0; z-index: 4; width: min(320px, 100%); box-shadow: var(--shadow); }
+.catalog-embed .cat-filters { display: inline-flex; }
+.catalog-embed .cat-main { padding: 0; }
+.catalog-embed .catalog-tools h2 { font-size: 17px; }
+.catalog-embed .catalog-results { max-height: calc(100vh - 290px); }
+.cat-group-tools { margin: 0; gap: 6px; }
+.cat-group-tools:empty { display: none; }

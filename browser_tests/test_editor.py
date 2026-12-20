@@ -114,10 +114,11 @@ def test_delayed_preview(page):
 def test_catalog(page, width):
     page.set_viewport_size({"width": width, "height": 844})
     page.goto("/")
-    page.locator('[data-tab="catalog"]').click()
+    page.keyboard.press("4")  # the Catalog lives in Settings
     row = page.locator(".cat-item").first
     expect(row).to_have_css("display", "grid")
-    expect(page.locator("#tab-catalog")).to_have_css("overflow-y", "auto")
+    expect(page.locator(".catalog-results")).to_have_css("overflow-y", "auto")
+    expect(page.locator('#admin-nav [data-sec="catalog"]')).to_have_class("active")
     if width > 700:
         assert row.bounding_box()["x"] > 20
     page.get_by_text("+ Add entity", exact=True).click()
@@ -138,7 +139,7 @@ def test_catalog(page, width):
 
 def test_catalog_actions(page):
     page.goto("/")
-    page.locator('[data-tab="catalog"]').click()
+    page.keyboard.press("4")  # the Catalog lives in Settings
     def click(name):
         page.get_by_role("button", name=name, exact=True).click()
 
@@ -147,6 +148,7 @@ def test_catalog_actions(page):
     click("+ Collection")
     page.get_by_placeholder("Collection name").fill("Focus")
     click("Apply")
+    page.get_by_role("button", name="Filters", exact=True).click()
     page.locator(".cat-choice").filter(has_text="Focus").click()
     expect(page.locator(".cat-item")).to_have_count(2)
     click("Rename")
@@ -204,7 +206,11 @@ def test_notes_and_layout(page, tmp_path):
         for theme in ("light","dark"):
             page.evaluate("theme=>document.documentElement.dataset.theme=theme",theme)
             for tab, selector in (("trends","#tr-mentions .trend-bar"),("watches",".w-head"),("catalog",".cat-item"),("news",".toolbar")):
-                page.locator(f'[data-tab="{tab}"]').click()
+                if tab == "catalog":
+                    page.locator('[data-tab="settings"]').first.click()
+                    page.locator('#admin-nav [data-sec="catalog"]').click()
+                else:
+                    page.locator(f'[data-tab="{tab}"]').first.click()
                 expect(page.locator(selector).first).to_be_visible()
                 assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     page.locator('[data-tab="settings"]').click()
@@ -238,7 +244,7 @@ def test_inbox_and_catalog_undo(page, tmp_path):
     expect(page.get_by_placeholder("akira, qilin")).to_have_value("qilin")
     click("Create watch")
     expect(page.locator(".w-list li")).to_have_count(3)
-    page.locator('[data-tab="catalog"]').click()
+    page.keyboard.press("4")  # the Catalog lives in Settings
     page.get_by_label("Select APT28",exact=True).check()
     click("+ Tag")
     page.get_by_placeholder("Tag name").fill("Temporary")

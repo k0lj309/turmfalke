@@ -105,7 +105,8 @@ def tour(browser, rec: Recorder):
     page.screenshot(path=str(OUT / "watches-inbox.png"))
     rec.frame(page, 2.4)
 
-    page.click('[data-tab="catalog"]')
+    page.click("#btn-settings")
+    page.click('#admin-nav [data-sec="catalog"]')
     settle(page, 1500)
     page.screenshot(path=str(OUT / "catalog.png"))
     rec.frame(page, 1.6)
