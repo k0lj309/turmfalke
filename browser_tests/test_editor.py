@@ -35,44 +35,6 @@ def page(tmp_path):
             thread.join(5)
 
 
-@pytest.mark.parametrize("width", [390, 1280])
-def test_editor(page, width):
-    page.set_viewport_size({"width": width, "height": 844})
-    page.goto("/")
-    page.locator('[data-tab="watches"]').first.click()
-
-    def button(name):
-        return page.get_by_role("button", name=name, exact=True)
-
-    def word(value):
-        field = page.locator(".qb-input").last
-        field.fill(value)
-        field.press("Enter")
-
-    button("+ New watch").click()
-    word("alpha")
-    button("OR condition").click()
-    word("beta")
-    button("AND condition").click()
-    word("delta")
-    button("OR group").click()
-    word("gamma")
-    button("Exclude").click()
-    word("webinar")
-    expect(page.locator(".qb-stat")).to_be_visible()
-    assert page.locator(".w-editor").evaluate("el => el.scrollWidth <= el.clientWidth + 1")
-    button("Create watch").click()
-    button("Edit").click()
-    expect(page.locator(".qb-chip")).to_have_count(5)
-    button("Remove group").last.click()
-    page.locator(".qb-del").first.click()
-    for _ in range(6):
-        button("AND condition").click()
-    expect(button("OR group")).to_be_disabled()
-    button("Text search").click()
-    expect(page.locator(".qb-stat")).to_have_count(0)
-
-
 def test_import(page):
     page.on("dialog", lambda dialog: dialog.accept())
     page.goto("/")
@@ -83,85 +45,44 @@ def test_import(page):
         expect(page.locator("#import-result")).to_contain_text(message)
 
 
-def test_delayed_preview(page):
-    pending = []
-    page.route("**/api/watches/preview", lambda route: pending.append(route))
-    page.goto("/")
-    page.locator('[data-tab="watches"]').first.click()
-    page.get_by_text("+ New watch", exact=True).click()
-    for index, word in enumerate(("alpha", "beta", "gamma")):
-        with page.expect_request("**/api/watches/preview"):
-            field = page.locator(".qb-input")
-            field.fill(word)
-            field.press("Enter")
-        for _ in range(100):
-            if len(pending) > index:
-                break
-            page.wait_for_timeout(10)
-        if word == "beta":
-            pending[1].fulfill(json={"count": 2, "days": 30, "per_day": [2], "sources": 1, "items": []})
-            expect(page.locator(".qb-stat")).to_contain_text("2 stories")
-            pending[0].fulfill(json={"count": 9, "days": 30, "per_day": [9], "sources": 1, "items": []})
-            page.wait_for_load_state("networkidle")
-            expect(page.locator(".qb-stat")).to_contain_text("2 stories")
-    page.get_by_role("button", name="Text search", exact=True).click()
-    pending[2].fulfill(json={"count": 7, "days": 30, "per_day": [7], "sources": 1, "items": []})
-    page.wait_for_load_state("networkidle")
-    expect(page.locator(".qb-stat")).to_have_count(0)
-
-
 @pytest.mark.parametrize("width", [390, 1280])
-def test_catalog(page, width):
+def test_entity_edit(page, width):
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
     page.set_viewport_size({"width": width, "height": 844})
     page.goto("/")
-    page.locator('[data-tab="catalog"]').click()
-    row = page.locator(".cat-item").first
-    expect(row).to_have_css("display", "grid")
-    expect(page.locator("#tab-catalog")).to_have_css("overflow-y", "auto")
-    if width > 700:
-        assert row.bounding_box()["x"] > 20
-    page.get_by_text("+ Add entity", exact=True).click()
-    page.locator(".catalog-form input").first.fill("Test group")
-    page.locator(".catalog-form textarea").nth(0).fill("Alias123")
-    page.locator(".catalog-form textarea").nth(2).fill("Priority")
-    page.get_by_text("Save entity", exact=True).click()
-    page.get_by_placeholder("Search names or aliases").fill("Alias123")
-    expect(page.locator(".cat-item")).to_have_count(1)
-    expect(page.locator(".cat-item")).to_contain_text("Test group")
-    assert page.locator("#tab-catalog").evaluate("el => el.scrollWidth <= el.clientWidth + 1")
-    page.locator('[data-tab="watches"]').click()
-    page.get_by_text("+ New watch", exact=True).click()
-    page.locator(".qb-input").click()
-    page.get_by_text("Collection · Priority", exact=True).click()
-    expect(page.locator(".qb-stat")).to_be_visible()
-
-
-def test_catalog_actions(page):
-    page.goto("/")
-    page.locator('[data-tab="catalog"]').click()
-    def click(name):
-        page.get_by_role("button", name=name, exact=True).click()
-
-    page.get_by_label("Select APT28", exact=True).check()
-    page.get_by_label("Select Akira", exact=True).check()
-    click("+ Collection")
-    page.get_by_placeholder("Collection name").fill("Focus")
-    click("Apply")
-    page.locator(".cat-choice").filter(has_text="Focus").click()
-    expect(page.locator(".cat-item")).to_have_count(2)
-    click("Rename")
-    page.get_by_placeholder("Collection name").fill("Important")
-    click("Apply")
-    expect(page.locator(".cat-main h2")).to_have_text("Important")
-    click("APT28")
-    click("Edit")
-    click("Preview matches")
+    page.locator('[data-tab="trends"]').click()
+    search = page.locator("#tr-search")
+    # an unknown name can be added from the search
+    search.fill("Frost Finch")
+    search.press("Enter")
+    page.get_by_role("button", name="Add it", exact=True).click()
+    expect(page.locator("#modal-title")).to_have_text("Add an actor, malware or product")
+    form = page.locator(".catalog-form")
+    expect(form.locator("input").first).to_have_value("Frost Finch")
+    form.locator("textarea").first.fill("Finch Group")
+    page.get_by_role("button", name="Save", exact=True).click()
+    expect(page.locator("#entity-panel h1")).to_have_text("Frost Finch")
+    # a known one: Edit in its profile, preview, save, restore
+    search.fill("APT28")
+    search.press("Enter")
+    expect(page.locator("#entity-panel h1")).to_have_text("APT28")
+    expect(page.locator("#entity-panel").get_by_text("Watch victims")).to_have_count(0)
+    page.locator("#entity-panel").get_by_role("button", name="Edit", exact=True).click()
+    expect(page.locator("#modal-title")).to_have_text("Edit APT28")
+    aliases = page.locator(".catalog-form textarea").first
+    aliases.fill(aliases.input_value() + "\nTest alias 123")
+    page.get_by_role("button", name="Preview matches", exact=True).click()
     expect(page.locator(".catalog-form")).to_contain_text("matches in 30 days")
-    page.keyboard.press("Escape")
-    page.keyboard.press("Escape")
-    page.get_by_label("Select all filtered entities").check()
-    click("Watch selected")
-    expect(page.locator(".qb-chip")).to_have_count(2)
+    page.get_by_role("button", name="Save", exact=True).click()
+    expect(page.locator("#entity-panel .aliases")).to_contain_text("Test alias 123")
+    page.on("dialog", lambda dialog: dialog.accept())
+    page.locator("#entity-panel").get_by_role("button", name="Edit", exact=True).click()
+    expect(page.locator("#modal-title")).to_have_text("Edit APT28")
+    page.get_by_role("button", name="Restore defaults", exact=True).click()
+    expect(page.locator("#entity-panel .aliases")).not_to_contain_text("Test alias 123")
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    assert not errors
 
 
 def test_notes_and_layout(page, tmp_path):
@@ -203,7 +124,7 @@ def test_notes_and_layout(page, tmp_path):
         page.set_viewport_size({"width":width,"height":844})
         for theme in ("light","dark"):
             page.evaluate("theme=>document.documentElement.dataset.theme=theme",theme)
-            for tab, selector in (("trends","#tr-mentions .trend-bar"),("watches",".w-head"),("catalog",".cat-item"),("news",".toolbar")):
+            for tab, selector in (("trends","#tr-mentions .trend-bar"),("watches",".w-head"),("news",".toolbar")):
                 page.locator(f'[data-tab="{tab}"]').click()
                 expect(page.locator(selector).first).to_be_visible()
                 assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
@@ -213,7 +134,7 @@ def test_notes_and_layout(page, tmp_path):
     assert not errors
 
 
-def test_inbox_and_catalog_undo(page, tmp_path):
+def test_inbox(page, tmp_path):
     import sqlite3
 
     with sqlite3.connect(tmp_path / "test.db") as db:
@@ -238,20 +159,13 @@ def test_inbox_and_catalog_undo(page, tmp_path):
     expect(page.get_by_placeholder("akira, qilin")).to_have_value("qilin")
     click("Create watch")
     expect(page.locator(".w-list li")).to_have_count(3)
-    page.locator('[data-tab="catalog"]').click()
-    page.get_by_label("Select APT28",exact=True).check()
-    click("+ Tag")
-    page.get_by_placeholder("Tag name").fill("Temporary")
-    click("Apply")
-    click("Undo")
-    expect(page.get_by_label("Filter by tag")).to_be_hidden()
 
 
 def test_watch_templates_and_briefing(page):
     page.set_viewport_size({"width": 390, "height": 844})
     page.goto("/")
     page.locator('[data-tab="watches"]').first.click()
-    for name in ("VPN zero-days", "Regional ransomware", "Identity attacks", "Exploited vulnerabilities"):
+    for name in ("Regional ransomware", "Supplier on a leak site", "Exploited vulnerabilities"):
         page.locator(".w-intro").evaluate("el => el.open = true")
         page.get_by_role("button", name=name, exact=True).click()
         with page.expect_response("**/api/watches/preview") as preview:
@@ -264,3 +178,5 @@ def test_watch_templates_and_briefing(page):
     expect(page.locator("#w-inbox").get_by_text("Mark all read", exact=True)).to_have_count(0)
     page.locator("#w-inbox").get_by_text("Clear filters", exact=True).click()
     expect(page.locator(".w-brief")).to_have_count(0)
+    page.locator(".w-intro").evaluate("el => el.open = true")
+    expect(page.locator(".w-intro")).to_contain_text("use keyword lists")

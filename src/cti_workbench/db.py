@@ -167,6 +167,10 @@ class Database:
             for col, decl in (("last_ok", "TEXT"), ("fail_since", "TEXT"), ("fails", "INTEGER NOT NULL DEFAULT 0"), ("last_items", "INTEGER")):
                 if col not in cols:
                     c.execute(f"ALTER TABLE feeds ADD COLUMN {col} {decl}")
+            # Watches are only for ransomware victims and KEV additions now; keyword lists cover news.
+            # Text, query-builder and actor watches from older versions go, with their alerts.
+            c.execute("DELETE FROM alerts WHERE watch_id IN (SELECT id FROM watches WHERE kind NOT IN ('ransom', 'kev'))")
+            c.execute("DELETE FROM watches WHERE kind NOT IN ('ransom', 'kev')")
         self._seed()
         self._dedupe_links()
         from .catalog import load

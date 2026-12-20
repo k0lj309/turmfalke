@@ -1,4 +1,4 @@
-"""Per-database entity overrides and named collections."""
+"""Per-database entity overrides: edited aliases, custom entities, recognition on/off."""
 import json
 import re
 from dataclasses import asdict
@@ -16,18 +16,16 @@ def strings(values):
 
 
 def record(e):
-    return asdict(e) | {"exact_case": sorted(e.exact_case), "enabled": True, "tags": [], "collections": []}
+    return asdict(e) | {"exact_case": sorted(e.exact_case), "enabled": True}
 
 
 class Catalog:
-    def __init__(self, changes, names=None):
+    def __init__(self, changes):
         self.conflicts = {}
         self.changes = {}
         self.held = {}  # stored patches set aside because they conflict; see load()
         self.records = {e.id: record(e) for e in entities.ENTITIES}
         self.by_id = entities.BY_ID.copy()
-        self.names = strings(names or [])
-        self.collections = {name: set() for name in self.names}
         if not isinstance(changes, dict) or len(changes) > 2000:
             raise ValueError("Invalid catalog")
         for eid, patch in changes.items():
@@ -39,7 +37,7 @@ class Catalog:
                     raise ValueError("Unknown catalog ID")
                 base = record(entities.Entity(eid, "", "actor", []))
             data = base | {k: v for k, v in patch.items() if k in base and k != "id"}
-            for key in ("aliases", "tags", "collections", "skip_sources", "exact_case", "rl_groups"):
+            for key in ("aliases", "skip_sources", "exact_case", "rl_groups"):
                 data[key] = strings(data[key])
             for key in ("name", "type", "origin", "mitre"):
                 if not isinstance(data[key], str) or len(data[key]) > 120:
@@ -60,8 +58,6 @@ class Catalog:
             self.changes[eid] = {k: v for k, v in data.items() if eid not in entities.BY_ID or v != base[k]}
             if not self.changes[eid]:
                 del self.changes[eid]
-            for name in data["collections"]:
-                self.collections.setdefault(name, set()).add(eid)
         terms = {}
         groups = {}
         self.active = []
@@ -83,18 +79,17 @@ class Catalog:
 
 def load(db):
     changes = json.loads(db.get_meta("catalog") or "{}")
-    names = json.loads(db.get_meta("collections") or "[]")
     try:
-        result = Catalog(changes, names)
+        result = Catalog(changes)
     except ValueError:
         good, conflicts = {}, {}
         for eid, patch in changes.items():
             try:
-                Catalog(good | {eid: patch}, names)
+                Catalog(good | {eid: patch})
                 good[eid] = patch
             except ValueError as exc:
                 conflicts[eid] = str(exc)
-        result = Catalog(good, names)
+        result = Catalog(good)
         result.conflicts = conflicts
         result.held = {eid: changes[eid] for eid in conflicts}
     previous = json.loads(db.get_meta("catalog_defaults") or "{}")
@@ -114,11 +109,11 @@ def defaults_for(catalog):
             for eid, patch in catalog.changes.items() if eid in entities.BY_ID and isinstance(patch, dict)}
 
 
-def save(c, changes, names, *, resolve=False, current=None, drop=()):
+def save(c, changes, *, resolve=False, current=None, drop=()):
     """Validate and store changes. Held patches of `current` stay held unless dropped or replaced."""
     held = {eid: patch for eid, patch in (current.held if current else {}).items()
             if eid not in drop and changes.get(eid, patch) == patch}
-    catalog = Catalog({eid: patch for eid, patch in changes.items() if eid not in held}, names)
+    catalog = Catalog({eid: patch for eid, patch in changes.items() if eid not in held})
     catalog.held = held
     catalog.conflicts.update({eid: current.conflicts[eid] for eid in held})
     row = c.execute("SELECT value FROM meta WHERE key='catalog_defaults'").fetchone()
@@ -132,13 +127,6 @@ def save(c, changes, names, *, resolve=False, current=None, drop=()):
                 fields.update({k: previous[eid][k] for k in overlap})
     defaults |= {eid: previous[eid] for eid in held if eid in previous}
     c.execute("INSERT OR REPLACE INTO meta(key,value) VALUES('catalog_defaults',?)", (json.dumps(defaults),))
-    c.execute("INSERT OR REPLACE INTO meta(key,value) VALUES('collections',?)", (json.dumps(catalog.names),))
-    from .watches import builder_rows
-    for w in c.execute("SELECT name,spec FROM watches WHERE kind='builder'"):
-        for row in builder_rows(json.loads(w["spec"])):
-            for it in row["items"]:
-                if it["t"] == "collection" and it["name"] not in catalog.collections:
-                    raise ValueError(f'Collection {it["name"]} is used by {w["name"]}')
     c.execute("INSERT OR REPLACE INTO meta(key,value) VALUES('catalog',?)", (json.dumps(catalog.changes | held),))
     return catalog
 
@@ -148,59 +136,3 @@ def new_id():
 
 
 DEFAULT = Catalog({})
-
-def organize(c, current, body):
-    """Update memberships and references together, including paused watches."""
-    from .watches import builder_rows
-    changes = current.changes.copy()
-    names = set(current.names)
-    action = body.get("action")
-    name = body.get("name", "").strip()
-    if not name or len(name) > 120 or "\n" in name:
-        raise ValueError("Enter a name of up to 120 characters")
-    if action in ("create", "rename"):
-        if name in current.collections:
-            raise ValueError("Collection already exists")
-        names.add(name)
-    if action in ("rename", "delete"):
-        old = body.get("old") if action == "rename" else name
-        if old not in current.collections:
-            raise ValueError("Unknown collection")
-        names.discard(old)
-        for eid in current.collections[old]:
-            entry = current.records[eid]
-            members = [n for n in entry["collections"] if n != old]
-            if action == "rename":
-                members.append(name)
-            changes[eid] = entry | {"collections": members}
-        if action == "rename":
-            for w in c.execute("SELECT id,spec FROM watches WHERE kind='builder'").fetchall():
-                spec = json.loads(w["spec"])
-                changed = False
-                for row in builder_rows(spec):
-                    for it in row["items"]:
-                        if it["t"] == "collection" and it["name"] == old:
-                            it["name"] = name
-                            changed = True
-                if changed:
-                    c.execute("UPDATE watches SET spec=? WHERE id=?", (json.dumps(spec), w["id"]))
-    elif action in ("add", "remove"):
-        field = body.get("field")
-        ids = body.get("ids")
-        if field not in ("tags", "collections") or not isinstance(ids, list) or not ids:
-            raise ValueError("Select entities and a field")
-        if field == "collections" and action == "add":
-            names.add(name)
-        for eid in ids:
-            if eid not in current.records:
-                raise ValueError("Unknown entity")
-            if eid in current.held:
-                raise ValueError(f"Resolve the catalog conflict for {current.records[eid]['name']} under Settings → Data first")
-            entry = current.records[eid]
-            updated = [v for v in entry[field] if v != name]
-            if action == "add":
-                updated.append(name)
-            changes[eid] = entry | {field: updated}
-    elif action != "create":
-        raise ValueError("Unknown action")
-    return save(c, changes, sorted(names), current=current)

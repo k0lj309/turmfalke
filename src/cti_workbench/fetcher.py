@@ -362,25 +362,6 @@ async def fetch_article_text(url: str) -> str:
         return await asyncio.to_thread(html_to_text, resp.text, True)
 
 
-async def fill_fulltext(db: Database, rows: list[dict], concurrency: int = 4) -> int:
-    """Fetch and store the story text of these articles (id, link). A page that can't be read
-    is stored as '' so it isn't tried again. Returns how many pages were read."""
-    sem = asyncio.Semaphore(concurrency)
-
-    async def one(r):
-        async with sem:
-            try:
-                return r["id"], (await fetch_article_text(r["link"]))[:200_000]
-            except Exception as exc:
-                log.info("full text of %s: %s", r["link"], exc)
-                return r["id"], ""
-
-    got = await asyncio.gather(*(one(r) for r in rows))
-    with db.tx() as c:
-        c.executemany("UPDATE articles SET content = ? WHERE id = ? AND content IS NULL", [(t, aid) for aid, t in got])
-    return sum(1 for _, t in got if t)
-
-
 def kev_info(db: Database, cves: list[str]) -> dict[str, dict]:
     if not cves:
         return {}

@@ -80,11 +80,11 @@ def test_atomic_import(client):
         return config
 
     before = snapshot()
-    good = {"name": "First", "kind": "query", "spec": {"q": "patch"}}
+    good = {"name": "First", "kind": "kev", "spec": {"terms": ["Ivanti"]}}
     payload = {"app": "turmfalke", "settings": {"digest_days": 3},
                "feeds": [{"url": "https://new.example/feed"}],
                "keyword_lists": [{"id": 13, "name": "Special"}],
-               "watches": [good, {"name": "Bad", "kind": "builder", "spec": {"groups": [[]]}}]}
+               "watches": [good, {"name": "Bad", "kind": "ransom", "spec": {}}]}
     response = client.post("/api/admin/import", json=payload, headers=W)
     assert response.status_code == 400 and "Bad" in response.text
     assert snapshot() == before
@@ -92,19 +92,16 @@ def test_atomic_import(client):
         bad = payload | {"watches": [], "keyword_lists": payload["keyword_lists"] + [extra]}
         assert client.post("/api/admin/import", json=bad, headers=W).status_code == 400
         assert snapshot() == before
-    missing = {"name": "Unmapped", "kind": "builder", "spec": {"rows": [{"items": [{"t": "list", "id": 99}]}]}}
-    response = client.post("/api/admin/import", json=payload | {"watches": [good, missing]}, headers=W)
-    assert response.status_code == 400 and "Unmapped" in response.text
-    assert snapshot() == before
-    payload["watches"] = [good, good]
+    old = {"name": "Old search", "kind": "query", "spec": {"q": "patch"}}
+    payload["watches"] = [good, good, old]
     result = client.post("/api/admin/import", json=payload, headers=W).json()
-    assert result["added_watches"] == result["skipped_watch_count"] == 1
-    assert result["skipped_watches"][0]["name"] == "First"
+    assert result["added_watches"] == 1 and result["skipped_watch_count"] == 2
+    assert [(s["name"], "keyword list" in s["reason"]) for s in result["skipped_watches"]] == [("First", False), ("Old search", True)]
 
 
 
 def test_frontend_cache_revalidation(client):
-    for path in ("/static/style.css?v=catalog-1", "/static/app.js", "/static/catalog.js"):
+    for path in ("/static/style.css?v=catalog-1", "/static/app.js", "/static/entity.js"):
         response = client.get(path)
         assert response.headers["cache-control"] == "no-cache"
         assert client.get(path, headers={"If-None-Match": response.headers["etag"]}).status_code == 304

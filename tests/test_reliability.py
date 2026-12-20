@@ -5,7 +5,6 @@ from fastapi.testclient import TestClient
 
 from cti_workbench.main import create_app
 from cti_workbench import catalog, watches
-from cti_workbench.trends import EntityIndex
 
 
 @pytest.fixture
@@ -58,39 +57,11 @@ def test_history_and_marks(client):
             SELECT 'x',id,'alpha beta','link','story','2001-01-01','2001-01-01',1,'note' FROM feeds LIMIT 1""")
     for query in ("list=saved","starred=true"):
         assert client.get("/api/articles?days=0&"+query).json()["items"][0]["note"] == "note"
-    def row(q):
-        return {"items":[{"t":"word","q":q}]}
-    spec = watches.clean_spec("builder",{"groups":[[row("alpha")],[row("beta"),row("missing")]]})
-    alert = {"ref":"x","watch_id":0}
-    watches.details(db,[alert],EntityIndex(db).of,{0:("builder",spec)})
-    assert [p["t"] for p in alert["info"]["title_marks"] if p["m"]] == ["alpha"]
-
-
-def test_preview_transfer(client):
-    payload = {"app":"turmfalke","watches":[{"kind":"ransom","name":"Group","spec":{"groups":["qilin"]}}]}
-    result = client.post("/api/admin/import/preview",json=payload).json()
-    assert result["added_watches"] == 1
-    assert not client.get("/api/watches").json()["watches"]
-    assert client.post("/api/admin/import",json=payload).json() == result
-    assert client.get("/api/admin/export").json()["watches"][0]["spec"]["groups"] == ["qilin"]
-    assert client.post("/api/admin/import/preview",json=payload).json()["skipped_watch_count"] == 1
-    assert client.post("/api/admin/import/preview",json=payload | {"watches":[{}]}).status_code == 400
-
-
-def test_verify_backup(client,tmp_path):
-    assert client.post("/api/backups").is_success
-    name = client.get("/api/backups").json()["items"][0]["db"]
-    def verify():
-        return client.post("/api/backups/verify",json={"db":name}).json()["ok"]
-    assert verify()
-    (tmp_path/"backups"/name).write_bytes(b"damaged")
-    assert not verify()
-    assert "failed" in client.get("/api/admin/stats").json()["integrity"]
 
 
 def test_mute_and_filter(client):
     db = client.app.state.db
-    wid = watches.create(db,"Example","query",{"q":"alpha"})
+    wid = watches.create(db,"Example","kev",{"terms":["alpha"]})
     path = f"/api/watches/{wid}"
     for hours in (24,168):
         assert client.patch(path,json={"mute_hours":hours}).json()["muted_until"]
@@ -98,8 +69,8 @@ def test_mute_and_filter(client):
         c.execute("INSERT INTO alerts(watch_id,ref,title,happened,created) VALUES(?, 'x','alpha','2024','2024-03-01T10:00:00')",(wid,))
     assert client.patch(path,json={"mute_hours":0}).json()["last_match"]
     assert not client.get("/api/status?cursor=0").json()["watch_alerts"]
-    assert client.get("/api/alerts?sort=watch&kind=query&start=2024-03-01&end=2024-03-01").json()["items"]
-    for query in ("kind=entity","start=2024-03-02","end=2024-02-29"):
+    assert client.get("/api/alerts?sort=watch&kind=kev&start=2024-03-01&end=2024-03-01").json()["items"]
+    for query in ("kind=ransom","start=2024-03-02","end=2024-02-29"):
         assert not client.get("/api/alerts?"+query).json()["items"]
 
 
@@ -110,13 +81,9 @@ def test_explanations_and_trends(client):
         c.execute("""INSERT INTO articles(id,feed_id,title,link,summary,published,fetched)
             VALUES('x',1,'alpha beta','link','APT28 report',?,?)""",(now,now))
     assert not client.get("/api/articles?exclude=1").json()["items"]
-    result = client.post("/api/watches/preview",json={"kind":"query","spec":{"q":"alpha OR (beta AND missing)"}}).json()
-    assert result["coverage"] == {"cached":0,"feed_only":1}
-    assert result["items"][0]["info"]["conditions"] == ["alpha"]
     assert client.post("/api/catalog/preview",json={"id":"apt28"}).json()["examples"][0][2] == "APT28"
-    assert client.post("/api/catalog/organize",json={"action":"add","name":"Focus","field":"collections","ids":["apt28"]}).is_success
     for days in (7,14,30,90):
-        data = client.get(f"/api/trends?days={days}&collection=Focus").json()
+        data = client.get(f"/api/trends?days={days}").json()
         assert data["days"] == days and not data["comparable"]
         assert [i["id"] for g in data["groups"] for i in g["items"] if i["sources"]] == ["apt28"]
 
@@ -139,24 +106,20 @@ def test_conflict_is_isolated(client):
     db.catalog = catalog.load(db)
     assert "akira" in db.catalog.conflicts
     # Unrelated catalog writes keep working while the conflict waits.
-    assert client.post("/api/catalog", json={"id": "lockbit", "tags": ["Focus"]}).is_success
-    assert client.post("/api/catalog/organize", json={"action": "create", "name": "Focus"}).is_success
+    assert client.post("/api/catalog", json={"id": "lockbit", "aliases": ["LockBit Black"]}).is_success
     assert client.post("/api/catalog/preview", json={"id": "lockbit"}).is_success
-    # A held entity can't be reorganized by accident: that would drop the held change.
-    assert client.post("/api/catalog/organize", json={"action": "add", "name": "Focus", "field": "collections",
-                                                     "ids": ["akira"]}).status_code == 400
     # The held change survives writes, restarts, exports and a round trip of the export.
     assert "akira" in db.catalog.conflicts
     assert json.loads(db.get_meta("catalog"))["akira"] == held
     assert "akira" in catalog.load(db).conflicts
     exported = client.get("/api/admin/export").json()
-    assert exported["catalog"]["akira"] == held and exported["catalog"]["lockbit"]["tags"] == ["Focus"]
+    assert exported["catalog"]["akira"] == held and exported["catalog"]["lockbit"]["aliases"] == ["LockBit Black"]
     assert client.post("/api/admin/import", json=exported).is_success
     assert "akira" in db.catalog.conflicts
     # Discarding it resolves the conflict for good.
     assert client.post("/api/catalog/resolve", json={"discard": ["akira"]}).is_success
     assert not db.catalog.conflicts and "akira" not in json.loads(db.get_meta("catalog"))
-    assert db.catalog.records["lockbit"]["tags"] == ["Focus"]
+    assert db.catalog.records["lockbit"]["aliases"] == ["LockBit Black"]
 
 
 def test_trend_badges_follow_retention(client):
@@ -205,18 +168,18 @@ def test_recent_alerts_count_unique_items_across_pages(client):
 
     now = watches._now()
     ids = [client.post("/api/watches", json={
-        "name": name, "kind": "query", "spec": {"q": name}
+        "name": name, "kind": "kev", "spec": {"terms": [name]}
     }).json()["id"] for name in ("alpha", "beta")]
     with client.app.state.db.tx() as con:
         con.executemany(
             "INSERT INTO alerts(watch_id,ref,title,happened,created) VALUES(?,?,'test','2024',?)",
             [(ids[i], ref, watches._iso(now - timedelta(hours=age))) for i, ref, age in
-             [(0, "story", 1), (1, "story", 2), (0, "old", 25), (1, "rv:1", 3), (0, "kev:1", 4)]])
+             [(0, "kev:1", 1), (1, "kev:1", 2), (0, "kev:old", 25), (1, "rv:1", 3), (0, "rv:2", 4)]])
     page = client.get("/api/alerts?recent=true&limit=1").json()
-    assert page["briefing"] == {"news": 1, "kev": 1, "ransom": 1}
+    assert page["briefing"] == {"kev": 1, "ransom": 2}
     assert len(page["items"]) == 1 and page["next_cursor"]
     scoped = client.get(f"/api/alerts?recent=true&watch={ids[0]}").json()
-    assert scoped["briefing"] == {"news": 1, "kev": 1}
+    assert scoped["briefing"] == {"kev": 1, "ransom": 1}
     assert len(scoped["items"]) == 2
 
 

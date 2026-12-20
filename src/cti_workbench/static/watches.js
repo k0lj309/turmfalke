@@ -1,38 +1,21 @@
-// Watches tab: saved searches (left) and the alert inbox (right), plus the watch editor.
+// Watches tab: alerts for new ransomware leak-site victims and CISA KEV additions (left: the
+// watches, right: the inbox), plus the watch editor. News is covered by keyword lists.
 import { h, $, api, ago, toast, icon, modal, closeModal, safeUrl } from "./util.js";
 import { countryName } from "./trends.js";
-import { queryBuilder, sentence } from "./querybuilder.js";
 
 const KINDS = [
-  ["builder", "Query builder", "filter"],
-  ["query", "Text search", "search"],
-  ["entity", "Actor / malware", "scope"],
   ["ransom", "Ransomware victims", "globe"],
   ["kev", "CISA KEV", "shield"],
 ];
 const KIND = Object.fromEntries(KINDS.map(([k, label, ic]) => [k, { label, ic }]));
-const SYNTAX = 'Words match whole words. "exact phrase" · prefix* · AND (or a space) · OR · NOT or -word · ( ) · title:word searches only the headline';
 
 const list = (v) => (Array.isArray(v) ? v : String(v || "").split(/[,\n]/)).map((x) => x.trim()).filter(Boolean);
 
-export function initWatches({ openArticle, openLookup, openEntity, categories, settings, onUnread }) {
-  const st = { watches: [], sel: null, unreadOnly: false, entities: null, lists: null };
-
-  async function entitiesList() {
-    st.entities = await api("/api/entities");
-    return st.entities;
-  }
-  async function keywordLists() {
-    st.lists = await api("/api/keywords");
-    return st.lists;
-  }
+export function initWatches({ openArticle, openLookup, openEntity, settings, onUnread }) {
+  const st = { watches: [], sel: null, unreadOnly: false };
 
   function describe(w) {
     const s = w.spec;
-    const deep = s.fulltext || s.where === "full" ? " · full text" : "";
-    if (w.kind === "builder") return sentence(s, { ents: st.entities || [], lists: st.lists || [] }).replace(/^Stories naming /, "") + (s.categories?.length ? ` · in ${s.categories.join(", ")}` : "") + deep;
-    if (w.kind === "query") return s.q + (s.categories?.length ? ` · in ${s.categories.join(", ")}` : "") + deep;
-    if (w.kind === "entity") return ((st.entities || []).find((e) => e.id === s.entity)?.name || s.entity) + deep;
     if (w.kind === "ransom") return [s.countries?.join(", "), s.sectors?.join(", "), s.groups?.join(", "), s.q && `“${s.q}”`].filter(Boolean).join(" · ");
     return s.terms.join(", ");
   }
@@ -42,8 +25,6 @@ export function initWatches({ openArticle, openLookup, openEntity, categories, s
     const r = await api("/api/watches");
     st.watches = r.watches;
     if (st.sel && !st.watches.some((w) => w.id === st.sel)) st.sel = null;
-    if (st.watches.some((w) => w.kind === "entity" || w.kind === "builder")) await entitiesList().catch(() => {});
-    if (st.watches.some((w) => w.kind === "builder")) await keywordLists().catch(() => {});
     onUnread(r.unread);
     renderSide();
     await renderInbox();
@@ -71,13 +52,12 @@ export function initWatches({ openArticle, openLookup, openEntity, categories, s
         })),
       h("details", { class: "w-intro", open: !st.watches.length },
         h("summary", {}, "Watch templates"),
-        h("p", {}, "Choose an example, adjust the terms and test it before saving."),
+        h("p", {}, "Watches alert on new ransomware leak-site victims and new CISA KEV entries. For news, use keyword lists. Choose an example, adjust it and test it before saving."),
         h("div", { class: "w-templates" },
           ...[
             ["Exploited vulnerabilities", "kev", { terms: ["Microsoft", "Fortinet", "Ivanti"] }],
-            ["VPN zero-days", "query", { q: '(FortiGate OR "Ivanti Connect Secure" OR NetScaler) AND (zero-day OR "actively exploited")' }],
             ["Regional ransomware", "ransom", { countries: settings()?.ransom_countries || ["DE", "AT", "CH"] }],
-            ["Identity attacks", "query", { q: '("Entra ID" OR Okta) AND (phishing OR "token theft" OR "MFA bypass")' }],
+            ["Supplier on a leak site", "ransom", { q: "acme" }],
           ].map(([name, kind, spec]) => h("button", { class: "btn small",
             onclick: () => open(null, { name, kind, spec }) }, name)))),
     ].filter(Boolean));
@@ -141,7 +121,7 @@ export function initWatches({ openArticle, openLookup, openEntity, categories, s
         filter("kind","Watch type",[["","All types"],...KINDS]),"From",filter("start","From"),"To",filter("end","To")),
       r.briefing ? h("section", { class: "w-brief" },
         h("strong", {}, "Last 24 hours · unique items"),
-        h("div", { class: "w-counts" }, ...[["news", "News"], ["kev", "KEV additions"], ["ransom", "Ransomware claims"]]
+        h("div", { class: "w-counts" }, ...[["kev", "KEV additions"], ["ransom", "Ransomware claims"]]
           .map(([key, label]) => h("span", {}, h("b", {}, String(r.briefing[key] || 0)), " ", label))),
         h("div", { class: "muted small" }, "Based on inbox arrival, including backfills. Each matching watch appears below.")) : null,
       r.items.length
@@ -190,7 +170,7 @@ export function initWatches({ openArticle, openLookup, openEntity, categories, s
     if (i.type === "victim") {
       return [
         h("div", { class: "w-facts" },
-          a.kind === "entity" ? null : i.group_entity ? entChip(i.group_entity, i.group_name, "ransomware") : h("span", { class: "tag outline" }, i.group),
+          i.group_entity ? entChip(i.group_entity, i.group_name, "ransomware") : h("span", { class: "tag outline" }, i.group),
           i.country ? h("span", { class: "w-fact" }, icon("globe"), countryName(i.country)) : null,
           i.sector ? h("span", { class: "w-fact" }, i.sector) : null,
           i.domain && i.domain !== i.victim ? h("span", { class: "w-fact mono" }, i.domain) : null),
@@ -248,99 +228,21 @@ export function initWatches({ openArticle, openLookup, openEntity, categories, s
 
   // ----- editor -----
   async function open(existing = null, prefill = {}) {
-    const w = existing || { name: prefill.name || "", kind: prefill.kind || "builder", spec: prefill.spec || {}, enabled: true };
-    let kind = w.kind;
+    const w = existing || { name: prefill.name || "", kind: prefill.kind || "ransom", spec: prefill.spec || {}, enabled: true };
+    let kind = KIND[w.kind] ? w.kind : "ransom";
     const name = h("input", { class: "input", placeholder: "Name (optional)", value: w.name, maxlength: 120 });
     const fields = h("div", { class: "w-fields" });
     const result = h("div", { class: "w-preview" });
     const err = h("p", { class: "w-error hidden" });
-    const ents = await entitiesList().catch(() => []);
-    const lists = await keywordLists().catch(() => []);
-    const collections = await api("/api/catalog/collections").catch(() => []);
     const inputs = {};
-    let qb = null, previewTimer = null, previewSeq = 0;
+    let previewSeq = 0;
+    const invalidatePreview = () => { ++previewSeq; result.replaceChildren(); testBtn.disabled = false; };
 
-    // Live preview for the builder: count, stories per day and the first matches, as you build.
-    function invalidatePreview() {
-      ++previewSeq;
-      clearTimeout(previewTimer);
-      result.classList.remove("busy");
-      result.replaceChildren();
-      testBtn.disabled = false;
-      showErr("");
-    }
-    const previewSoon = () => { invalidatePreview(); previewTimer = setTimeout(livePreview, 350); };
-    async function livePreview() {
-      const sp = qb.spec(), seq = ++previewSeq;
-      inputs.sentence.textContent = qb.sentence() ? qb.sentence() + "." : "";
-      if (sp.groups ? sp.groups.some(g => !g.length) : !sp.rows.some(r => r.op === "any")) {
-        result.replaceChildren(h("p", { class: "muted small" }, "Add a condition to each group. The matches of the last 30 days show up here as you build."));
-        return;
-      }
-      result.classList.add("busy");
-      try {
-        const r = await api("/api/watches/preview", { method: "POST", body: { kind: "builder", spec: sp } });
-        if (seq !== previewSeq) return;
-        showErr("");
-        result.replaceChildren(previewView(r, sp.where === "full"));
-      } catch (e) { if (seq === previewSeq) showErr(e.message); }
-      finally { if (seq === previewSeq) result.classList.remove("busy"); }
-    }
-    function previewView(r, full) {
-      const max = Math.max(1, ...r.per_day);
-      const marked = (parts) => parts.map((p) => (p.m ? h("mark", {}, p.t) : p.t));
-      return h("div", { class: "qb-preview" },
-        h("div", { class: "qb-stat" },
-          h("b", {}, r.count), ` ${r.count === 1 ? "story" : "stories"} in the last ${r.days} days`,
-          r.count ? h("span", { class: "muted" }, ` · ${r.sources} source${r.sources === 1 ? "" : "s"} · about ${(r.count / r.days * 7).toFixed(r.count / r.days * 7 < 10 ? 1 : 0)} a week`) : null),
-        h("div", { class: "qb-bars", title: "Matches per day, last 30 days" }, ...r.per_day.map((n, i) =>
-          h("span", { class: n ? "" : "zero", style: `height:${n ? Math.max(12, (n / max) * 100) : 4}%`, title: `${new Date(Date.now() - (r.days - 1 - i) * 864e5).toLocaleDateString(undefined, { day: "numeric", month: "short" })}: ${n}` }))),
-        r.items.length ? h("ul", { class: "w-alerts compact" }, ...r.items.slice(0, 6).map((a) => {
-          const i = a.info || {};
-          return h("li", {}, h("div", { class: "w-main" },
-            h("span", { class: "w-title" }, ...(i.title_marks?.some((p) => p.m) ? marked(i.title_marks) : [a.title])),
-            h("div", { class: "w-meta" }, h("span", {}, a.source), a.detail ? h("span", {}, a.detail) : null, h("span", {}, ago(a.happened))),
-            i.conditions?.length ? h("div", {class:"muted small"}, [i.location, ...i.conditions].join(" · ")) : null,
-            i.snippet?.length ? h("p", { class: "w-why" }, ...marked(i.snippet)) : null));
-        })) : h("p", { class: "muted small" }, "Nothing in the last 30 days. It still alerts when a matching story comes in."),
-        r.coverage ? h("p", {class:"muted small"}, `${r.coverage.cached} cached · ${r.coverage.feed_only} feed only`) : null,
-        full ? h("p", { class: "muted small" }, "The preview uses cached full text when available and otherwise checks headlines and summaries.") : null);
-    }
-
-    const deepSwitch = (on) => {
-      inputs.fulltext = h("input", { type: "checkbox" }); inputs.fulltext.checked = !!on;
-      return h("div", { class: "w-field" }, h("label", { class: "switch" }, inputs.fulltext, h("span"), "Also search the full story"),
-        h("span", { class: "f-help" }, "Turmfalke tries to open up to 60 eligible articles per refresh and reads the story itself, without menus and sidebars. Finds more, but each article page gets a normal visit from Turmfalke."));
-    };
     const field = (label, help, ctl) => h("label", { class: "w-field" }, h("span", { class: "f-label" }, label), ctl, help ? h("span", { class: "f-help" }, help) : null);
     function drawFields() {
       invalidatePreview();
       const s = kind === w.kind ? w.spec : {};
-      testBtn.classList.toggle("hidden", kind === "builder");
-      if (kind === "builder") {
-        qb = queryBuilder({ spec: s, ents, lists, collections, categories: categories(), onChange: previewSoon });
-        inputs.sentence = h("p", { class: "qb-sentence" });
-        fields.replaceChildren(qb.el, inputs.sentence);
-        result.replaceChildren();
-        livePreview();
-        return;
-      }
-      if (kind === "query") {
-        inputs.q = h("textarea", { class: "input mono", rows: 3, placeholder: '(Fortinet OR FortiGate OR FortiOS) AND (zero-day OR "actively exploited")' });
-        inputs.q.value = s.q || "";
-        const cats = new Set(s.categories || []);
-        inputs.cats = cats;
-        const chips = h("div", { class: "chips" }, ...categories().map((c) => {
-          const b = h("button", { type: "button", class: "chip" + (cats.has(c) ? " active" : ""), onclick: () => { cats.has(c) ? cats.delete(c) : cats.add(c); b.classList.toggle("active"); } }, c);
-          return b;
-        }));
-        fields.replaceChildren(field("Search", SYNTAX, inputs.q), field("Only in categories", "None selected = all feeds", chips), deepSwitch(s.fulltext));
-      } else if (kind === "entity") {
-        const dl = h("datalist", { id: "w-entities" }, ...ents.map((e) => h("option", { value: e.name }, `${e.type}${e.aliases.length ? " · " + e.aliases.slice(0, 3).join(", ") : ""}`)));
-        inputs.entity = h("input", { class: "input", list: "w-entities", placeholder: "APT28, Akira, Fortinet…", autocomplete: "off" });
-        inputs.entity.value = ents.find((e) => e.id === s.entity)?.name || "";
-        fields.replaceChildren(field("Actor, malware, ransomware group or vendor", "Matches the name and all its aliases. For a ransomware group, its new leak-site victims count too.", inputs.entity), dl, deepSwitch(s.fulltext));
-      } else if (kind === "ransom") {
+      if (kind === "ransom") {
         const mk = (key, ph, val) => (inputs[key] = h("input", { class: "input", placeholder: ph, value: val || "" }));
         fields.replaceChildren(
           field("Countries", "Two-letter codes, comma-separated", mk("countries", "DE, AT, CH", (s.countries || settings()?.ransom_countries || []).join(", "))),
@@ -356,20 +258,10 @@ export function initWatches({ openArticle, openLookup, openEntity, categories, s
     }
 
     function spec() {
-      if (kind === "builder") return qb.spec();
-      if (kind === "query") return { q: inputs.q.value.trim(), categories: [...inputs.cats], fulltext: inputs.fulltext.checked };
-      if (kind === "entity") {
-        const v = inputs.entity.value.trim().toLowerCase();
-        const e = ents.find((x) => x.name.toLowerCase() === v || x.aliases.some((a) => a.toLowerCase() === v));
-        return { entity: e?.id || "", fulltext: inputs.fulltext.checked };
-      }
       if (kind === "ransom") return { countries: list(inputs.countries.value), groups: list(inputs.groups.value), q: inputs.q.value.trim() };
       return { terms: list(inputs.terms.value) };
     }
     function autoName(sp) {
-      if (kind === "builder") return qb.sentence().replace(/^Stories naming /, "").slice(0, 80) || "Query";
-      if (kind === "query") return sp.q.slice(0, 60);
-      if (kind === "entity") return ents.find((e) => e.id === sp.entity)?.name || "Actor";
       if (kind === "ransom") return `Ransomware: ${[sp.countries.join(", "), sp.groups.join(", "), sp.q].filter(Boolean).join(" · ")}`.slice(0, 80);
       return `KEV: ${sp.terms.join(", ")}`.slice(0, 80);
     }
@@ -389,18 +281,16 @@ export function initWatches({ openArticle, openLookup, openEntity, categories, s
         if (seq !== previewSeq) return;
         result.replaceChildren(...[
           h("div", { class: "eyebrow" }, `${r.count} match${r.count === 1 ? "" : "es"} in the last ${r.days} days`),
-          r.coverage ? h("p", {}, `${r.coverage.cached} cached · ${r.coverage.feed_only} feed only`) : null,
           r.items.length ? h("ul", { class: "w-alerts compact" }, ...r.items.slice(0, 10).map((a) =>
             h("li", {}, h("div", { class: "w-main" }, h("span", { class: "w-title" }, a.title),
               a.info?.conditions?.length ? h("div", {class:"muted small"}, [a.info.location, ...a.info.conditions].join(" · ")) : null,
               h("div", { class: "w-meta" }, h("span", {}, a.source), a.detail ? h("span", {}, a.detail) : null, h("span", {}, ago(a.happened))))))) : null,
-          h("p", { class: "muted small" }, "Saved watches only alert on new items from the next refresh on." +
-            (inputs.fulltext?.checked && kind !== "ransom" && kind !== "kev" ? " The test uses cached full text when available and otherwise checks headlines and summaries." : ""))].filter(Boolean));
+          h("p", { class: "muted small" }, "Saved watches only alert on new items from the next refresh on.")].filter(Boolean));
       } catch (e) { if (seq === previewSeq) showErr(e.message); } finally { if (seq === previewSeq) testBtn.disabled = false; }
     } }, "Test on the last 30 days");
 
     for (const event of ["input", "click"]) {
-      fields.addEventListener(event, () => { if (kind !== "builder") invalidatePreview(); });
+      fields.addEventListener(event, invalidatePreview);
     }
     const startWith = h("input", { type: "checkbox" }); startWith.checked = true;
     const saveBtn = h("button", { type: "button", class: "btn primary", onclick: async () => {
@@ -441,7 +331,7 @@ export function initWatches({ openArticle, openLookup, openEntity, categories, s
       h("div", { class: "w-buttons" }, testBtn, h("span", { class: "spacer" }),
         existing ? h("label", { class: "switch" }, enabled, h("span"), "Active") : null, delBtn, saveBtn),
       result));
-    (kind === "entity" ? inputs.entity : kind === "query" ? inputs.q : name).focus();
+    name.focus();
   }
 
   return { show, open: (prefill) => open(null, prefill) };

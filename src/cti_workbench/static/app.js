@@ -1,6 +1,5 @@
 import { articleRowRenderer, highlight } from "./articles.js";
 import { initAdmin } from "./admin.js";
-import { initCatalog } from "./catalog.js";
 import { TYPE_LABELS, lookupLinks, lookupConfig, builtinServices } from "./tools.js";
 
 import { h, $, $$, safeUrl, ext, tag, api, ago, fmtDate, toast, copy, modal, closeModal, icon, setIcon } from "./util.js";
@@ -68,7 +67,6 @@ const TIER = {
 function showTab(name) {
   $$("[data-tab]").forEach((b) => b.classList.toggle("active", b.dataset.tab === name));
   $$(".tabpanel").forEach((p) => p.classList.toggle("hidden", p.id !== `tab-${name}`));
-  if (name === "catalog") catalogUI.show();
   if (name === "settings") loadAdmin();
   if (name === "trends") trendsUI.show();
   if (name === "watches") watchesUI.show();
@@ -695,7 +693,7 @@ const SHORTCUTS = [
   ["S", "Star / unstar"], ["M", "Toggle read"], ["E", "Extract IOCs from the full article"],
   ["L", "Look up an indicator"], ["/", "Search stories"], ["U", "Unread only on / off"],
   ["P  /  N", "Sort by priority / newest"], ["R", "Fetch feeds now"], ["Shift + A", "Mark everything shown as read"],
-  ["1 – 4", "News / Trends / Watches / Catalog"], [",", "Settings"], ["T", "Light / dark theme"],
+  ["1 – 3", "News / Trends / Watches"], [",", "Settings"], ["T", "Light / dark theme"],
   ["Esc", "Close dialog or article, leave a text field"],
 ];
 function showHelp() {
@@ -720,7 +718,6 @@ document.addEventListener("keydown", (e) => {
   if (k === "1") return showTab("news");
   if (k === "2") return showTab("trends");
   if (k === "3") return showTab("watches");
-  if (k === "4") return showTab("catalog");
   if (k === ",") return showTab("settings");
   if (k === "?") return showHelp();
   if (k === "r") return doRefresh();
@@ -1203,19 +1200,17 @@ function setFeedProblems(list) {
   const tip = list.length ? `Sources that need attention:\n${list.map((p) => `${p.name}: ${p.label}`).join("\n")}` : "";
   for (const id of ["#tab-admin-warn", "#nav-feeds-warn"]) { $(id).textContent = n; $(id).title = tip; }
 }
-const catalogUI = initCatalog(id => { showTab("trends"); trendsUI.openEntity(id); }, () => loadArticles(), prefill => { showTab("watches"); watchesUI.open(prefill); });
 const watchesUI = initWatches({
   openArticle: (id) => { showTab("news"); jumpTo(id); },
   openLookup: (text) => openLookup(text),
   openEntity: (id) => { showTab("trends"); trendsUI.openEntity(id); },
-  categories: () => [...new Set(state.feeds.filter((f) => f.enabled).map((f) => f.category))].sort(),
   settings: () => state.settings,
   onUnread: setWatchUnread,
 });
-$("#btn-watch").addEventListener("click", () => watchesUI.open({ kind: "query", spec: { q: state.q || "" } }));
 
 const trendsUI = initTrends({
-  watch: (prefill) => watchesUI.open(prefill),
+  watch: (prefill) => { showTab("watches"); watchesUI.open(prefill); },
+  onEntitySaved: () => loadArticles(),
   openArticle: (id) => { showTab("news"); jumpTo(id); },
   searchNews,
   renderIocs: (box, iocs, kev) => renderIocs(box, iocs, kev),
