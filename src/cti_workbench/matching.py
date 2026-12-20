@@ -107,7 +107,6 @@ _STOP = set(
     than up out about amid under against says said report reports warns warn update updates
     researchers attack attacks attackers hackers hacker security cyber cybersecurity""".split()
 )
-_CVE = re.compile(r"CVE-\d{4}-\d{4,7}", re.IGNORECASE)
 
 
 def title_tokens(title: str) -> set[str]:
@@ -119,25 +118,24 @@ def group_duplicates(items: list[dict], window_hours: int = 72, threshold: float
     """Fold articles about the same story into the first (best-ranked) one.
 
     items must already be sorted best-first. Two articles from *different*
-    sources are the same story if they share a CVE id in the title or their
+    sources are the same story if their
     title words overlap enough (Jaccard >= threshold, at least 3 shared words).
     Returns the leading items, each with a "dupes" list.
     """
     leaders: list[dict] = []
-    meta: list[tuple[set[str], set[str], datetime, set[str]]] = []
+    meta: list[tuple[set[str], datetime, set[str]]] = []
     for it in items:
         toks = title_tokens(it["title"])
-        cves = {c.upper() for c in _CVE.findall(it["title"])}
         ts = datetime.fromisoformat(it["published"])
         placed = False
-        for leader, (ltoks, lcves, lts, lsources) in zip(leaders, meta):
+        for leader, (ltoks, lts, lsources) in zip(leaders, meta):
             if it["source"] in lsources:
                 continue
             if abs((ts - lts).total_seconds()) > window_hours * 3600:
                 continue
             shared = toks & ltoks
             union = toks | ltoks
-            same = bool(cves & lcves) or (
+            same = (
                 union and len(shared) >= 3 and len(shared) / len(union) >= threshold
             )
             if same:
@@ -150,5 +148,5 @@ def group_duplicates(items: list[dict], window_hours: int = 72, threshold: float
         if not placed:
             it["dupes"] = []
             leaders.append(it)
-            meta.append((toks, cves, ts, {it["source"]}))
+            meta.append((toks, ts, {it["source"]}))
     return leaders

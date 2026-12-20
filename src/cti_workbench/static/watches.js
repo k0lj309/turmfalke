@@ -1,9 +1,11 @@
 // Watches tab: saved searches (left) and the alert inbox (right), plus the watch editor.
 import { h, $, api, ago, toast, icon, modal, closeModal } from "./util.js";
 import { countryName } from "./trends.js";
+import { queryBuilder, sentence } from "./querybuilder.js";
 
 const KINDS = [
-  ["query", "Search", "search"],
+  ["builder", "Query builder", "filter"],
+  ["query", "Text search", "search"],
   ["entity", "Actor / malware", "scope"],
   ["ransom", "Ransomware victims", "globe"],
   ["kev", "CISA KEV", "shield"],
@@ -14,16 +16,21 @@ const SYNTAX = 'Words match whole words. "exact phrase" · prefix* · AND (or a 
 const list = (v) => (Array.isArray(v) ? v : String(v || "").split(/[,\n]/)).map((x) => x.trim()).filter(Boolean);
 
 export function initWatches({ openArticle, openLookup, openEntity, categories, settings, onUnread }) {
-  const st = { watches: [], sel: null, unreadOnly: false, entities: null };
+  const st = { watches: [], sel: null, unreadOnly: false, entities: null, lists: null };
 
   async function entitiesList() {
-    if (!st.entities) st.entities = await api("/api/entities");
+    st.entities = await api("/api/entities");
     return st.entities;
+  }
+  async function keywordLists() {
+    st.lists = await api("/api/keywords");
+    return st.lists;
   }
 
   function describe(w) {
     const s = w.spec;
-    const deep = s.fulltext ? " · full text" : "";
+    const deep = s.fulltext || s.where === "full" ? " · full text" : "";
+    if (w.kind === "builder") return sentence(s, { ents: st.entities || [], lists: st.lists || [] }).replace(/^Stories naming /, "") + (s.categories?.length ? ` · in ${s.categories.join(", ")}` : "") + deep;
     if (w.kind === "query") return s.q + (s.categories?.length ? ` · in ${s.categories.join(", ")}` : "") + deep;
     if (w.kind === "entity") return ((st.entities || []).find((e) => e.id === s.entity)?.name || s.entity) + deep;
     if (w.kind === "ransom") return [s.countries?.join(", "), s.sectors?.join(", "), s.groups?.join(", "), s.q && `“${s.q}”`].filter(Boolean).join(" · ");
@@ -35,7 +42,8 @@ export function initWatches({ openArticle, openLookup, openEntity, categories, s
     const r = await api("/api/watches");
     st.watches = r.watches;
     if (st.sel && !st.watches.some((w) => w.id === st.sel)) st.sel = null;
-    if (st.watches.some((w) => w.kind === "entity")) await entitiesList().catch(() => {});
+    if (st.watches.some((w) => w.kind === "entity" || w.kind === "builder")) await entitiesList().catch(() => {});
+    if (st.watches.some((w) => w.kind === "builder")) await keywordLists().catch(() => {});
     onUnread(r.unread);
     renderSide();
     await renderInbox();
@@ -72,11 +80,24 @@ export function initWatches({ openArticle, openLookup, openEntity, categories, s
     ].filter(Boolean));
   }
 
+  let inboxVersion = 0;
   async function renderInbox() {
+    const version = ++inboxVersion;
     const w = st.watches.find((x) => x.id === st.sel);
     const q = new URLSearchParams({ unread_only: st.unreadOnly });
     if (st.sel) q.set("watch", st.sel);
+    for (const k of ["kind","sort","start","end"]) if (st[k]) q.set(k,st[k]);
+    const filter = (k,label,options) => {
+      const attrs = {class:"btn small", "aria-label":label, title:label, onchange:e=>{st[k]=e.target.value; renderInbox();}};
+      return options ? h("select",attrs,...options.map(([value,text])=>h("option",{value,selected:st[k]===value},text)))
+        : h("input",{...attrs,type:"date",value:st[k]||""});
+    };
+    const muted = w && Date.parse(w.muted_until)>Date.now();
+    const mute = hours=>h("button",{class:"btn small",onclick:async()=>{
+      await api("/api/watches/"+w.id,{method:"PATCH",body:{mute_hours:hours}}); show();
+    }},hours===24?"Mute 24h":hours?"Mute 7d":"Unmute");
     const r = await api(`/api/alerts?${q}`);
+    if (version !== inboxVersion) return;
     onUnread(r.unread);
     const seg = h("div", { class: "seg" }, ...[[false, "All"], [true, "Unread"]].map(([v, t]) =>
       h("button", { class: st.unreadOnly === v ? "active" : "", onclick: () => { st.unreadOnly = v; renderInbox(); } }, t)));
@@ -84,17 +105,34 @@ export function initWatches({ openArticle, openLookup, openEntity, categories, s
       await api("/api/alerts/read", { method: "POST", body: st.sel ? { watch: st.sel } : { all: true } });
       show();
     } }, icon("check-all"), "Mark all read");
+    const more = h("button", {class:"btn small", onclick: async () => {
+      more.disabled = true;
+      try {
+        q.set("cursor", r.next_cursor);
+        const page = await api("/api/alerts?" + q);
+        if (!more.isConnected) return;
+        more.previousElementSibling.append(...page.items.map(a => alertRow(a, !st.sel)));
+        r.next_cursor = page.next_cursor;
+        if (!r.next_cursor) more.remove();
+      } finally { more.disabled = false; }
+    }}, "Load more");
     $("#w-inbox").replaceChildren(
       h("div", { class: "w-head" },
         h("div", {}, h("h1", {}, w ? w.name : "All alerts"),
           w ? h("div", { class: "muted small" }, `${KIND[w.kind].label} · ${describe(w)}${w.enabled ? "" : " · paused"}`) : null),
         h("span", { class: "spacer" }), seg, markAll,
         w ? h("button", { class: "btn small", onclick: () => open(w) }, icon("pencil"), "Edit") : null),
+      w ? h("div",{class:"w-head muted small"}, "Checked "+ago(w.checked)+" · Last match "+(w.last_match?ago(w.last_match):"never"),
+        h("button",{class:"btn small",onclick:()=>open(null,{...w,name:w.name+" copy"})},"Duplicate watch"),
+        muted ? mute(0) : [mute(24),mute(168)]) : null,
+      h("div",{class:"w-head"},filter("sort","Sort",[["newest","Newest"],["oldest","Oldest"],["watch","Watch name"]]),
+        filter("kind","Watch type",[["","All types"],...KINDS]),"From",filter("start","From"),"To",filter("end","To")),
       r.items.length
         ? h("ul", { class: "w-alerts" }, ...r.items.map((a) => alertRow(a, !st.sel)))
         : h("div", { class: "empty-state" }, h("div", { class: "big" }, st.watches.length ? "Nothing here yet" : "No watches yet"),
             st.watches.length ? h("p", {}, "A watch alerts on what arrives after you create it, so new hits appear after the next feed refresh.") : "Create one with “+ New watch”.",
             st.watches.length && !st.unreadOnly ? backfillBtn(w ? [w] : st.watches.filter((x) => x.enabled)) : null),
+      r.next_cursor ? more : null,
     );
   }
 
@@ -181,6 +219,7 @@ export function initWatches({ openArticle, openLookup, openEntity, categories, s
           showWatch ? h("span", { class: "w-watch" }, icon(KIND[a.kind]?.ic || "bell"), a.watch) : null,
           h("span", {}, a.source), a.detail && info.type !== "victim" && info.type !== "kev" ? h("span", {}, a.detail) : null,
           h("span", { title: new Date(a.happened).toLocaleString() }, info.type === "victim" ? `posted ${ago(a.happened)}` : ago(a.happened))),
+        info.conditions?.length ? h("div", {class:"muted small"}, [info.location, ...info.conditions].join(" · ")) : null,
         ...alertInfo(info, markRead, a)),
       h("div", { class: "w-actions" },
         cve ? h("button", { class: "btn small ghost", onclick: () => { markRead(); openLookup(cve); } }, "Look up") : null,
@@ -191,23 +230,83 @@ export function initWatches({ openArticle, openLookup, openEntity, categories, s
 
   // ----- editor -----
   async function open(existing = null, prefill = {}) {
-    const w = existing || { name: prefill.name || "", kind: prefill.kind || "query", spec: prefill.spec || {}, enabled: true };
+    const w = existing || { name: prefill.name || "", kind: prefill.kind || "builder", spec: prefill.spec || {}, enabled: true };
     let kind = w.kind;
     const name = h("input", { class: "input", placeholder: "Name (optional)", value: w.name, maxlength: 120 });
     const fields = h("div", { class: "w-fields" });
     const result = h("div", { class: "w-preview" });
     const err = h("p", { class: "w-error hidden" });
     const ents = await entitiesList().catch(() => []);
+    const lists = await keywordLists().catch(() => []);
+    const collections = await api("/api/catalog/collections").catch(() => []);
     const inputs = {};
+    let qb = null, previewTimer = null, previewSeq = 0;
+
+    // Live preview for the builder: count, stories per day and the first matches, as you build.
+    function invalidatePreview() {
+      ++previewSeq;
+      clearTimeout(previewTimer);
+      result.classList.remove("busy");
+      result.replaceChildren();
+      testBtn.disabled = false;
+      showErr("");
+    }
+    const previewSoon = () => { invalidatePreview(); previewTimer = setTimeout(livePreview, 350); };
+    async function livePreview() {
+      const sp = qb.spec(), seq = ++previewSeq;
+      inputs.sentence.textContent = qb.sentence() ? qb.sentence() + "." : "";
+      if (sp.groups ? sp.groups.some(g => !g.length) : !sp.rows.some(r => r.op === "any")) {
+        result.replaceChildren(h("p", { class: "muted small" }, "Add a condition to each group. The matches of the last 30 days show up here as you build."));
+        return;
+      }
+      result.classList.add("busy");
+      try {
+        const r = await api("/api/watches/preview", { method: "POST", body: { kind: "builder", spec: sp } });
+        if (seq !== previewSeq) return;
+        showErr("");
+        result.replaceChildren(previewView(r, sp.where === "full"));
+      } catch (e) { if (seq === previewSeq) showErr(e.message); }
+      finally { if (seq === previewSeq) result.classList.remove("busy"); }
+    }
+    function previewView(r, full) {
+      const max = Math.max(1, ...r.per_day);
+      const marked = (parts) => parts.map((p) => (p.m ? h("mark", {}, p.t) : p.t));
+      return h("div", { class: "qb-preview" },
+        h("div", { class: "qb-stat" },
+          h("b", {}, r.count), ` ${r.count === 1 ? "story" : "stories"} in the last ${r.days} days`,
+          r.count ? h("span", { class: "muted" }, ` · ${r.sources} source${r.sources === 1 ? "" : "s"} · about ${(r.count / r.days * 7).toFixed(r.count / r.days * 7 < 10 ? 1 : 0)} a week`) : null),
+        h("div", { class: "qb-bars", title: "Matches per day, last 30 days" }, ...r.per_day.map((n, i) =>
+          h("span", { class: n ? "" : "zero", style: `height:${n ? Math.max(12, (n / max) * 100) : 4}%`, title: `${new Date(Date.now() - (r.days - 1 - i) * 864e5).toLocaleDateString(undefined, { day: "numeric", month: "short" })}: ${n}` }))),
+        r.items.length ? h("ul", { class: "w-alerts compact" }, ...r.items.slice(0, 6).map((a) => {
+          const i = a.info || {};
+          return h("li", {}, h("div", { class: "w-main" },
+            h("span", { class: "w-title" }, ...(i.title_marks?.some((p) => p.m) ? marked(i.title_marks) : [a.title])),
+            h("div", { class: "w-meta" }, h("span", {}, a.source), a.detail ? h("span", {}, a.detail) : null, h("span", {}, ago(a.happened))),
+            i.conditions?.length ? h("div", {class:"muted small"}, [i.location, ...i.conditions].join(" · ")) : null,
+            i.snippet?.length ? h("p", { class: "w-why" }, ...marked(i.snippet)) : null));
+        })) : h("p", { class: "muted small" }, "Nothing in the last 30 days. It still alerts when a matching story comes in."),
+        r.coverage ? h("p", {class:"muted small"}, `${r.coverage.cached} cached · ${r.coverage.feed_only} feed only`) : null,
+        full ? h("p", { class: "muted small" }, "The preview uses cached full text when available and otherwise checks headlines and summaries.") : null);
+    }
 
     const deepSwitch = (on) => {
       inputs.fulltext = h("input", { type: "checkbox" }); inputs.fulltext.checked = !!on;
       return h("div", { class: "w-field" }, h("label", { class: "switch" }, inputs.fulltext, h("span"), "Also search the full story"),
-        h("span", { class: "f-help" }, "Kestrel then opens each new article once and reads the story itself, without menus and sidebars. Finds more, but each article page gets a normal visit from Kestrel."));
+        h("span", { class: "f-help" }, "Kestrel tries to open up to 60 eligible articles per refresh and reads the story itself, without menus and sidebars. Finds more, but each article page gets a normal visit from Kestrel."));
     };
     const field = (label, help, ctl) => h("label", { class: "w-field" }, h("span", { class: "f-label" }, label), ctl, help ? h("span", { class: "f-help" }, help) : null);
     function drawFields() {
+      invalidatePreview();
       const s = kind === w.kind ? w.spec : {};
+      testBtn.classList.toggle("hidden", kind === "builder");
+      if (kind === "builder") {
+        qb = queryBuilder({ spec: s, ents, lists, collections, categories: categories(), onChange: previewSoon });
+        inputs.sentence = h("p", { class: "qb-sentence" });
+        fields.replaceChildren(qb.el, inputs.sentence);
+        result.replaceChildren();
+        livePreview();
+        return;
+      }
       if (kind === "query") {
         inputs.q = h("textarea", { class: "input mono", rows: 3, placeholder: '(Fortinet OR FortiGate OR FortiOS) AND (zero-day OR "actively exploited")' });
         inputs.q.value = s.q || "";
@@ -240,6 +339,7 @@ export function initWatches({ openArticle, openLookup, openEntity, categories, s
     }
 
     function spec() {
+      if (kind === "builder") return qb.spec();
       if (kind === "query") return { q: inputs.q.value.trim(), categories: [...inputs.cats], fulltext: inputs.fulltext.checked };
       if (kind === "entity") {
         const v = inputs.entity.value.trim().toLowerCase();
@@ -250,6 +350,7 @@ export function initWatches({ openArticle, openLookup, openEntity, categories, s
       return { terms: list(inputs.terms.value) };
     }
     function autoName(sp) {
+      if (kind === "builder") return qb.sentence().replace(/^Stories naming /, "").slice(0, 80) || "Query";
       if (kind === "query") return sp.q.slice(0, 60);
       if (kind === "entity") return ents.find((e) => e.id === sp.entity)?.name || "Actor";
       if (kind === "ransom") return `Ransomware: ${[sp.countries.join(", "), sp.sectors.join(", "), sp.groups.join(", "), sp.q].filter(Boolean).join(" · ")}`.slice(0, 80);
@@ -264,19 +365,26 @@ export function initWatches({ openArticle, openLookup, openEntity, categories, s
       } }, icon(ic), label)));
 
     const testBtn = h("button", { type: "button", class: "btn small", onclick: async () => {
+      const seq = ++previewSeq;
       showErr(""); testBtn.disabled = true;
       try {
         const r = await api("/api/watches/preview", { method: "POST", body: { kind, spec: spec() } });
+        if (seq !== previewSeq) return;
         result.replaceChildren(...[
           h("div", { class: "eyebrow" }, `${r.count} match${r.count === 1 ? "" : "es"} in the last ${r.days} days`),
+          r.coverage ? h("p", {}, `${r.coverage.cached} cached · ${r.coverage.feed_only} feed only`) : null,
           r.items.length ? h("ul", { class: "w-alerts compact" }, ...r.items.slice(0, 10).map((a) =>
             h("li", {}, h("div", { class: "w-main" }, h("span", { class: "w-title" }, a.title),
+              a.info?.conditions?.length ? h("div", {class:"muted small"}, [a.info.location, ...a.info.conditions].join(" · ")) : null,
               h("div", { class: "w-meta" }, h("span", {}, a.source), a.detail ? h("span", {}, a.detail) : null, h("span", {}, ago(a.happened))))))) : null,
           h("p", { class: "muted small" }, "Saved watches only alert on new items from the next refresh on." +
-            (inputs.fulltext?.checked && kind !== "ransom" && kind !== "kev" ? " The test reads only stories Kestrel already opened; from now on every new story is read in full." : ""))].filter(Boolean));
-      } catch (e) { showErr(e.message); } finally { testBtn.disabled = false; }
+            (inputs.fulltext?.checked && kind !== "ransom" && kind !== "kev" ? " The test uses cached full text when available and otherwise checks headlines and summaries." : ""))].filter(Boolean));
+      } catch (e) { if (seq === previewSeq) showErr(e.message); } finally { if (seq === previewSeq) testBtn.disabled = false; }
     } }, "Test on the last 30 days");
 
+    for (const event of ["input", "click"]) {
+      fields.addEventListener(event, () => { if (kind !== "builder") invalidatePreview(); });
+    }
     const startWith = h("input", { type: "checkbox" }); startWith.checked = true;
     const saveBtn = h("button", { type: "button", class: "btn primary", onclick: async () => {
       showErr("");

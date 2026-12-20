@@ -1,6 +1,9 @@
+import { articleRowRenderer, highlight } from "./articles.js";
+import { initAdmin } from "./admin.js";
+import { initCatalog } from "./catalog.js";
 import { TYPE_LABELS, lookupLinks, lookupConfig, builtinServices } from "./tools.js";
 
-import { h, $, $$, safeUrl, ext, tag, api, ago, fmtDate, escapeRe, toast, copy, modal, closeModal, icon, setIcon } from "./util.js";
+import { h, $, $$, safeUrl, ext, tag, api, ago, fmtDate, toast, copy, modal, closeModal, icon, setIcon } from "./util.js";
 import { initTrends } from "./trends.js";
 import { initWatches } from "./watches.js";
 
@@ -45,7 +48,7 @@ const state = {
   lists: [],
   feeds: [],
   lastRefresh: null,
-  alertSince: null,
+  cursor: null,
   seenAlerts: new Set(),
   fetching: false,
 };
@@ -53,7 +56,7 @@ function savePrefs() {
   const { view, category, feed, days, sort, unread, group, notify, adminSec } = state;
   localStorage.setItem("ctiwb-prefs", JSON.stringify({ view, category, feed, days, sort, unread, group, notify, adminSec, theme: state.themeSetting }));
 }
-const DAY_LABEL = { 1: "24 hours", 3: "3 days", 7: "7 days", 30: "30 days" };
+const DAY_LABEL = { 0: "all time", 1: "24 hours", 3: "3 days", 7: "7 days", 30: "30 days" };
 const TIER = {
   3: ["High priority", "#f25607"],
   2: ["Medium", "#ffc81f"],
@@ -65,6 +68,7 @@ const TIER = {
 function showTab(name) {
   $$(".tab").forEach((b) => b.classList.toggle("active", b.dataset.tab === name));
   $$(".tabpanel").forEach((p) => p.classList.toggle("hidden", p.id !== `tab-${name}`));
+  if (name === "catalog") catalogUI.show();
   if (name === "settings") loadAdmin();
   if (name === "trends") trendsUI.show();
   if (name === "watches") watchesUI.show();
@@ -91,6 +95,7 @@ const VIEWS = [
   ["high", "High priority", "alert"],
   ["matched", "Keyword matches", "tag"],
   ["kev", "CISA KEV", "shield"],
+  ["notes", "My notes", "pencil"],
   ["starred", "Starred", "star"],
   ["unmatched", "No match", "circle-dashed"],
 ];
@@ -174,6 +179,17 @@ const segPaint = { days: initSeg("days", "days"), sort: initSeg("sort", "sort") 
 function setSeg(key, v) { state[key] = v; segPaint[key](); refreshList(); }
 
 // ---------- article list -------------------------------------------------------
+const excluded = new Set(JSON.parse(localStorage.getItem("excludedFeeds") || "[]"));
+const excludeBtn = h("button", {class:"btn small", onclick: () => {
+  modal("Exclude sources from News", h("div", {}, ...state.feeds.filter(f=>f.enabled).map(f=>
+    h("label", {class:"row"}, h("input", {type:"checkbox", checked:excluded.has(f.id), onchange:e=>{
+      if (e.target.checked) excluded.add(f.id); else excluded.delete(f.id);
+      localStorage.setItem("excludedFeeds", JSON.stringify([...excluded]));
+      excludeBtn.textContent = "Exclude (" + excluded.size + ")";
+      refreshList();
+    }}), f.name))));
+}}, "Exclude (" + excluded.size + ")");
+$("#source").after(excludeBtn);
 let loadSeq = 0;
 async function loadArticles({ keepSelection = true } = {}) {
   const seq = ++loadSeq;
@@ -184,6 +200,7 @@ async function loadArticles({ keepSelection = true } = {}) {
   else p.set("list", state.view);
   if (state.category) p.set("category", state.category);
   if (state.feed) p.set("feed", state.feed);
+  if (!state.feed) p.set("exclude", [...excluded].join(","));
   if (state.q) p.set("q", state.q);
   const data = await api(`/api/articles?${p}`);
   if (seq !== loadSeq) return; // a newer request superseded this one
@@ -218,24 +235,7 @@ function sectionHead(key, n) {
   return h("li", { class: "sec-head" }, key, h("span", { class: "n" }, `· ${n}`));
 }
 
-function rowFor(it, idx) {
-  const top = it.matches[0];
-  const barColor = it.kev.length ? "#d22a2f" : top ? top.color : "transparent";
-  const star = h("button", { class: "star" + (it.starred ? " on" : ""), title: "Star (S)", onclick: (e) => { e.stopPropagation(); toggleStar(idx); } }, icon("star"));
-  return h("li", { class: `art${it.read ? " read" : ""}${idx === state.sel ? " sel" : ""}`, "data-idx": idx, onclick: () => select(idx) },
-    h("div", { class: "bar", style: `background:${barColor}` }),
-    h("div", {},
-      h("div", { class: "title" }, h("span", { class: "unread-dot" }), it.title),
-      h("div", { class: "meta" },
-        h("span", { class: "src" }, it.source),
-        h("span", { class: "sep" }, "·"),
-        h("span", { title: fmtDate(it.published) }, ago(it.published)),
-        it.kev.length ? h("span", { class: "tag kev", title: it.kev.join(", ") }, h("span", { class: "d" }), it.kev.length === 1 ? `KEV ${it.kev[0]}` : `KEV × ${it.kev.length}`) : null,
-        ...it.matches.map((m) => tag(m.color, m.name, m.words.join(", "))),
-        it.dupes.length ? h("span", { class: "tag outline", title: it.dupes.map((d) => d.source).join(", ") }, `+${it.dupes.length} source${it.dupes.length > 1 ? "s" : ""}`) : null,
-        it.note ? h("span", { class: "has-note", title: it.note }, icon("pencil"), "note") : null)),
-    star);
-}
+const rowFor = articleRowRenderer(state, select, toggleStar);
 
 function renderList() {
   const ul = $("#articles");
@@ -288,6 +288,8 @@ async function toggleStar(idx) {
 }
 
 function select(idx, { scroll = false } = {}) {
+  const previous = state.items[state.sel];
+  if (previous) saveDraft(previous.id);
   if (idx < 0 || idx >= state.items.length) return;
   const prev = state.sel;
   state.sel = idx;
@@ -302,20 +304,6 @@ function select(idx, { scroll = false } = {}) {
 }
 
 // ---------- detail -------------------------------------------------------------
-function highlight(text, words) {
-  const frag = document.createDocumentFragment();
-  const uniq = [...new Set(words.filter(Boolean).map((w) => w.toLowerCase()))].sort((a, b) => b.length - a.length);
-  if (!uniq.length) { frag.append(text); return frag; }
-  const re = new RegExp(`(${uniq.map(escapeRe).join("|")})`, "gi");
-  let last = 0;
-  for (const m of text.matchAll(re)) {
-    frag.append(text.slice(last, m.index), h("mark", {}, m[0]));
-    last = m.index + m[0].length;
-  }
-  frag.append(text.slice(last));
-  return frag;
-}
-
 function emptyDetail() {
   const keys = [["J", "K", "next / previous"], ["O", null, "open article"], ["S", null, "star"], ["E", null, "extract IOCs"], ["L", null, "look up an indicator"], ["?", null, "all shortcuts"]];
   return h("div", { class: "empty" },
@@ -365,7 +353,31 @@ $("#btn-filters").addEventListener("click", openDrawer);
 $("#drawer-backdrop").addEventListener("click", closeDrawer);
 $("#sidebar").addEventListener("click", (e) => { if (isCompact() && e.target.closest("li, .chip")) setTimeout(closeDrawer, 120); });
 
-let noteTimer;
+const drafts = new Map();
+async function saveDraft(id, keepalive = false) {
+  const d = drafts.get(id);
+  if (!d || d.busy) return;
+  clearTimeout(d.timer);
+  d.busy = true;
+  const value = d.value;
+  d.status.textContent = "Saving…";
+  try {
+    await api("/api/articles/" + id, {method:"PATCH", body:{note:value}, keepalive});
+    if (value === d.value) {
+      if (localStorage.getItem("kestrel-note-" + id) === value) localStorage.removeItem("kestrel-note-" + id);
+      drafts.delete(id);
+      d.status.textContent = "Saved";
+      const i = state.items.findIndex(a => a.id === id);
+      if (i >= 0) { state.items[i].note = value; updateRow(i); }
+    }
+  } catch {
+    d.status.replaceChildren("Save failed ", h("button", {class:"btn small", onclick:()=>saveDraft(id)}, "Retry"));
+  } finally {
+    d.busy = false;
+    if (value !== d.value) saveDraft(id);
+  }
+}
+window.addEventListener("pagehide", () => drafts.forEach((_, id) => saveDraft(id, true)));
 function renderDetail(it) {
   const pane = $("#detail");
   if (!it) { pane.replaceChildren(emptyDetail()); return; }
@@ -384,19 +396,24 @@ function renderDetail(it) {
     loadEpss(it.cves, cveBox);
   }
 
-  const saved = h("span", { class: "saved" });
+  const saved = h("span", { class: "saved", role:"status" });
   const note = h("textarea", { class: "input note", placeholder: "Your notes — saved automatically, searchable, and included in the digest" });
-  note.value = it.note || "";
-  note.addEventListener("input", () => {
-    clearTimeout(noteTimer);
-    saved.textContent = "…";
-    noteTimer = setTimeout(async () => {
-      it.note = note.value;
-      await api(`/api/articles/${it.id}`, { method: "PATCH", body: { note: note.value } });
-      saved.textContent = "Saved";
-      updateRow(idx);
-    }, 600);
-  });
+  const key = "kestrel-note-" + it.id;
+  note.maxLength = 20000;
+  note.value = drafts.get(it.id)?.value ?? localStorage.getItem(key) ?? it.note ?? "";
+  function queue() {
+    const d = drafts.get(it.id) || {};
+    drafts.set(it.id, d);
+    clearTimeout(d.timer);
+    d.status = saved;
+    d.value = note.value;
+    saved.textContent = "Saving…";
+    d.timer = setTimeout(() => saveDraft(it.id), 600);
+    localStorage.setItem(key, d.value);
+  }
+  if (drafts.has(it.id) || localStorage.getItem(key) !== null) queue();
+  note.addEventListener("blur", () => saveDraft(it.id));
+  note.addEventListener("input", queue);
 
   pane.replaceChildren(
     h("div", { class: "actionbar", id: "actionbar" }),
@@ -512,7 +529,7 @@ $("#edit-lists").addEventListener("click", (e) => { e.preventDefault(); state.ad
 $("#btn-markall").addEventListener("click", async () => {
   const unread = state.items.filter((it) => !it.read);
   if (!unread.length) return toast("Nothing unread here");
-  const ids = unread.flatMap((it) => [it.id, ...it.dupes.map((d) => d.id)]);
+  const ids = unread.flatMap((it) => [it.id, ...it.dupes.filter(d=>!d.read).map((d) => d.id)]);
   await api("/api/articles/mark-read", { method: "POST", body: { ids, read: true } });
   await loadArticles();
   toast(`${unread.length} marked as read`, {
@@ -614,9 +631,12 @@ $("#btn-notify").addEventListener("click", async () => {
   savePrefs(); updateNotifyButton();
 });
 
+let polling = false;
 async function pollStatus() {
+  if (polling) return;
+  polling = true;
   try {
-    const s = await api(`/api/status${state.alertSince ? `?since=${encodeURIComponent(state.alertSince)}` : ""}`);
+    const s = await api(`/api/status${state.cursor != null ? `?cursor=${state.cursor}` : ""}`);
     if (!state.fetching) {
       $("#status-dot").className = "sdot" + (s.refreshing ? " busy" : "");
       $("#status-text").textContent = s.refreshing ? "Fetching feeds…" : `Updated ${ago(s.last_refresh)}`;
@@ -629,7 +649,7 @@ async function pollStatus() {
       const fresh = s.alerts.filter((a) => !state.seenAlerts.has(a.id));
       fresh.forEach((a) => state.seenAlerts.add(a.id));
       if (fresh.length && state.notify && Notification.permission === "granted") {
-        for (const a of fresh.slice(0, 5)) {
+        for (const a of fresh) {
           const n = new Notification(a.title, { body: `${a.source} · ${[...a.kev, ...a.lists].join(", ")}`, tag: a.id });
           n.onclick = () => { window.focus(); showTab("news"); jumpTo(a.id); };
         }
@@ -638,11 +658,11 @@ async function pollStatus() {
     }
     setWatchUnread(s.watch_unread);
     setFeedProblems(s.feed_problems || []);
-    const wfresh = (s.watch_alerts || []).filter((a) => !state.seenAlerts.has(`w${a.id}`));
-    wfresh.forEach((a) => state.seenAlerts.add(`w${a.id}`));
-    if (wfresh.length && !first) {
+    const wfresh = (s.watch_alerts || []).filter((a) => !state.seenAlerts.has(`w${a.event_seq}`));
+    wfresh.forEach((a) => state.seenAlerts.add(`w${a.event_seq}`));
+    if (wfresh.length) {
       if (state.notify && Notification.permission === "granted") {
-        for (const a of wfresh.slice(0, 5)) {
+        for (const a of wfresh) {
           const n = new Notification(a.title, { body: `Watch: ${a.watch} · ${a.source}`, tag: `w${a.id}` });
           n.onclick = () => { window.focus(); showTab("watches"); };
         }
@@ -650,7 +670,8 @@ async function pollStatus() {
       toast(`${wfresh.length} new watch alert${wfresh.length > 1 ? "s" : ""}`);
       if (!$("#tab-watches").classList.contains("hidden")) watchesUI.show();
     }
-    state.alertSince = s.now;
+    state.cursor = s.cursor;
+    if (state.seenAlerts.size > 10000) state.seenAlerts.clear();
     const typing = ["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName);
     if (changed && !first && !typing) { await loadArticles(); await loadMeta(); }
     else if (changed && first && !state.items.length) { await loadArticles(); }
@@ -658,7 +679,7 @@ async function pollStatus() {
   } catch {
     $("#status-dot").className = "sdot down";
     $("#status-text").textContent = "Server not reachable";
-  }
+  } finally { polling = false; }
 }
 
 async function jumpTo(id) {
@@ -669,15 +690,18 @@ async function jumpTo(id) {
     await loadArticles({ keepSelection: false });
     idx = state.items.findIndex((i) => i.id === id);
   }
-  if (idx < 0 && state.days !== "30") { state.days = "30"; segPaint.days(); await loadArticles({ keepSelection: false }); idx = state.items.findIndex((i) => i.id === id); }
+  if (idx < 0) {
+    const data = await api("/api/articles?aid="+encodeURIComponent(id));
+    if (data.items.length) { state.items.unshift(data.items[0]); renderList(); idx=0; }
+  }
   if (idx >= 0) select(idx, { scroll: true });
-  else toast("That story is older than 30 days or filtered out");
+  else toast("That story is no longer stored");
 }
 
 function searchNews(q) {
   showTab("news");
   state.view = "all"; state.q = q; $("#search").value = q;
-  if (Number(state.days) < 30) { state.days = "30"; segPaint.days(); }
+  if (state.days !== "0") { state.days = "0"; segPaint.days(); }
   refreshList();
 }
 
@@ -852,7 +876,7 @@ function renderGeneral() {
   $("#f-reading").replaceChildren(
     fToggle("mark_read_on_open", "Mark as read when opened", "Off: stories stay unread until you press M or “Mark read”."),
     fToggle("group_duplicates", "Group duplicate stories", "Fold the same story from several sites into one row (default for the toggle on the News tab)."),
-    fRange("group_threshold", "Grouping sensitivity", "How similar two headlines must be to count as the same story. Stories that name the same CVE are always grouped.",
+    fRange("group_threshold", "Grouping sensitivity", "How similar two headlines must be to count as the same story. A shared CVE alone is insufficient.",
       { min: 0.3, max: 0.8, step: 0.05, reload: true, fmt: (v) => (v < 0.42 ? "Aggressive" : v < 0.62 ? "Balanced" : "Strict") + ` (${Number(v).toFixed(2)})` }),
     fNum("group_window_hours", "Grouping time window", "Only stories published this close together can be grouped.", { min: 6, max: 336, suffix: "hours", reload: true }),
   );
@@ -1003,20 +1027,7 @@ function renderDevices(body, r) {
   );
 }
 
-async function renderBackups() {
-  const b = await api("/api/backups");
-  $("#backup-info").textContent = `Once a day while the app runs, the database and configuration are copied to ${b.folder || "?"} — the last ${b.keep} days are kept. Last backup: ${b.last ? ago(b.last) : "never"}.`;
-  $("#backup-list").replaceChildren(...(b.items.length ? b.items.slice(0, 14).map((x) => h("div", { class: "custom-row" },
-    h("span", { class: "cn" }, x.day), h("span", { class: "cu" }, x.db), h("span", { class: "muted small" }, `${(x.bytes / 1048576).toFixed(1)} MB`), x.config ? h("span", { class: "muted small" }, "+ config")  : null))
-    : [h("p", { class: "muted small" }, "No backups yet.")]),
-  h("p", { class: "muted small" }, "To restore: quit the app, copy a workbench-DATE.db over data/workbench.db, start the app again."));
-}
-$("#backup-now").addEventListener("click", async (e) => {
-  e.target.disabled = true;
-  try { const r = await api("/api/backups", { method: "POST" }); toast(`Backup saved (${(r.bytes / 1048576).toFixed(1)} MB)`); renderBackups(); }
-  catch (err) { toast(err.message); }
-  finally { e.target.disabled = false; }
-});
+const renderBackups = initAdmin({renderData, loadAdmin, loadArticles});
 
 async function renderData() {
   renderBackups();
@@ -1024,6 +1035,25 @@ async function renderData() {
   const mb = (s.db_bytes / 1048576).toFixed(1);
   const stat = (label, val, sub) => h("div", { class: "stat" }, h("div", { class: "s-label" }, label), h("div", { class: "s-val" }, val), h("div", { class: "s-sub" }, sub || ""));
   $("#stats").replaceChildren(
+    stat("Refresh attempt", ago(s.last_attempt), "Last success "+ago(s.last_success)),
+    stat("Feed health", s.healthy+" healthy", s.feed_errors+" failing · "+s.inactive+" inactive"),
+    stat("Backup", ago(s.last_backup), s.integrity || "Not checked"),
+    stat("Catalog conflicts", Object.keys(s.conflicts).length, Object.keys(s.conflicts).length ?
+      h("button",{class:"btn small",onclick:async()=>{
+        const discard = new Set();
+        const choices = Object.entries(s.conflicts).map(([id, reason]) =>
+          h("label",{class:"row"},h("input",{type:"checkbox", onchange:e=>{
+            if (e.target.checked) discard.add(id); else discard.delete(id);
+          }}),id+" · "+reason));
+        modal("Review catalog conflicts",h("div",{},
+          h("p",{},"Select overrides to discard. Unchecked overrides will be kept if valid. Export your configuration first to keep a copy."),
+          ...choices,h("button",{class:"btn primary",onclick:async()=>{
+            try {
+              await api("/api/catalog/resolve",{method:"POST",body:{discard:[...discard]}});
+              closeModal(); renderData(); loadArticles();
+            } catch (e) { toast(e.message); }
+          }},"Apply resolution")));
+      }},"Review") : "None"),
     stat("Articles", s.articles, `${s.unread} unread`),
     stat("Starred", s.starred, `${s.notes} with notes`),
     stat("Feeds", s.feeds_enabled, `${s.feeds} total` + (s.feed_errors ? ` · ${s.feed_errors} failing` : "")),
@@ -1056,21 +1086,6 @@ async function renderData() {
       { danger: true, confirmText: "Delete all articles except starred ones and ones with notes? This cannot be undone." }),
   );
 }
-
-$("#import-file").addEventListener("change", async (e) => {
-  const file = e.target.files[0];
-  e.target.value = "";
-  if (!file) return;
-  try {
-    const data = JSON.parse(await file.text());
-    data.replace_keyword_lists = $("#import-replace").checked;
-    if (data.replace_keyword_lists && !confirm("Replace all your keyword lists with the ones in this file?")) return;
-    const r = await api("/api/admin/import", { method: "POST", body: data });
-    toast(`Imported: ${r.added_feeds} new feeds, ${r.added_lists} new and ${r.updated_lists} updated keyword lists`);
-    await loadAdmin();
-    loadArticles();
-  } catch (err) { toast(`Import failed: ${err.message}`); }
-});
 
 function renderKeywordEditor() {
   $("#kl-editor").replaceChildren(...state.lists.map(klCard));
@@ -1117,7 +1132,8 @@ function klCard(l) {
   }
   async function del() {
     if (!confirm(`Delete the keyword list “${l.name}”?`)) return;
-    await api(`/api/keywords/${l.id}`, { method: "DELETE" });
+    try { await api(`/api/keywords/${l.id}`, { method: "DELETE" }); }
+    catch (e) { toast(e.message); return; }
     await loadMeta();
     renderKeywordEditor();
     loadArticles();
@@ -1195,6 +1211,7 @@ function setFeedProblems(list) {
   const tip = list.length ? `Feeds that need attention:\n${list.map((p) => `${p.name}: ${p.label}`).join("\n")}` : "";
   for (const id of ["#tab-admin-warn", "#nav-feeds-warn"]) { $(id).textContent = n; $(id).title = tip; }
 }
+const catalogUI = initCatalog(id => { showTab("trends"); trendsUI.openEntity(id); }, () => loadArticles(), prefill => { showTab("watches"); watchesUI.open(prefill); });
 const watchesUI = initWatches({
   openArticle: (id) => { showTab("news"); jumpTo(id); },
   openLookup: (text) => openLookup(text),

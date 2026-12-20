@@ -28,7 +28,7 @@ export const ext = (href, text, cls = "") => h("a", { href, target: "_blank", re
 export const tag = (color, text, title) => h("span", { class: "tag", style: `--c:${color}`, title }, h("span", { class: "d" }), text);
 
 export async function api(path, opts = {}) {
-  const init = { method: opts.method || "GET", headers: {} };
+  const init = { method: opts.method || "GET", headers: {}, keepalive: !!opts.keepalive };
   if (init.method !== "GET") init.headers["X-CTIWB"] = "1";
   if (opts.body !== undefined) {
     init.headers["Content-Type"] = "application/json";

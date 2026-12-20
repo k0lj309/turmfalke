@@ -64,3 +64,15 @@ def due(db: Database, hours: int = 20) -> bool:
         return True
     last = db.get_meta("last_backup")
     return not last or datetime.fromisoformat(last) < datetime.now(timezone.utc) - timedelta(hours=hours)
+
+
+def verify(path: Path) -> bool:
+    try:
+        conn = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)
+        try:
+            tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            return {"articles", "feeds", "meta"} <= tables and conn.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        return False

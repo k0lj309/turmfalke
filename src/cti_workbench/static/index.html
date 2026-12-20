@@ -13,9 +13,10 @@
 <link rel="apple-touch-icon" href="/static/icon-180.png">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'">
 <title>Kestrel</title>
-<link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/style.css?v=reliability-2">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%23ffc81f'/%3E%3Cpath d='M3.5 11l3-3 2 2 4-4.5' stroke='%23141413' stroke-width='2' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
 <script src="/static/theme.js"></script>
+<link rel="stylesheet" href="/static/catalog.css">
 </head>
 <body>
 <header class="topbar">
@@ -24,6 +25,7 @@
     <button class="tab active" data-tab="news" role="tab">News <span class="pill" id="tab-unread"></span></button>
     <button class="tab" data-tab="trends" role="tab">Trends</button>
     <button class="tab" data-tab="watches" role="tab">Watches <span class="pill" id="tab-watch-unread"></span></button>
+    <button class="tab" data-tab="catalog" role="tab">Catalog</button>
     <button class="tab" data-tab="settings" role="tab">Admin <span class="pill warn" id="tab-admin-warn"></span></button>
   </nav>
   <form id="quick-lookup" class="quick" autocomplete="off">
@@ -74,7 +76,7 @@
         <span class="kbd">/</span>
       </div>
       <div class="seg" id="days" role="group" aria-label="Time window">
-        <button data-v="1">24h</button><button data-v="3">3d</button><button data-v="7">7d</button><button data-v="30">30d</button>
+        <button data-v="1">24h</button><button data-v="3">3d</button><button data-v="7">7d</button><button data-v="30">30d</button><button data-v="0">All time</button>
       </div>
       <div class="seg" id="sort" role="group" aria-label="Sort">
         <button data-v="priority" title="Most important first">Priority</button><button data-v="newest" title="Newest first">Newest</button>
@@ -120,6 +122,7 @@
 </main>
 
 <!-- ADMIN -->
+<main id="tab-catalog" class="tabpanel hidden"></main>
 <main id="tab-settings" class="tabpanel admin hidden">
   <nav class="admin-nav" id="admin-nav">
     <div class="side-title">Admin</div>
@@ -206,13 +209,14 @@
 
     <section class="admin-sec" data-sec="data">
       <header class="sec-title"><h1>Data &amp; backup</h1><p class="muted">Everything lives in one SQLite file on this Mac.</p></header>
-      <div id="stats" class="stat-grid"></div>
+      <h2>System health</h2><div id="stats" class="stat-grid"></div>
       <div class="card">
         <h2>Backup</h2>
         <p class="muted small">Export saves settings, feeds and keyword lists (not articles) as a JSON file. Import it on another machine or after a reset.</p>
         <div class="row wrap">
           <a class="btn small primary" href="/api/admin/export" download>Export configuration</a>
           <label class="btn small"><input type="file" id="import-file" accept="application/json,.json" class="hidden">Import configuration…</label>
+          <div id="import-result" role="status"></div>
           <label class="switch"><input type="checkbox" id="import-replace"><span></span>Replace my keyword lists (otherwise merge by name)</label>
         </div>
       </div>

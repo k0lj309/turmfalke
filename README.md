@@ -5,7 +5,7 @@
 <h1 align="center">Kestrel</h1>
 
 <p align="center"><b>Personal threat-intel monitoring from public sources</b><br>
-News · Trends · Ransomware victims · Watches</p>
+News · Trends · Ransomware victims · Watches · Catalog</p>
 
 A personal tool for day-to-day threat-intelligence work. Kestrel collects security news, CERT advisories and vendor research in one place and ranks them by your own keywords. It shows which actors and vulnerabilities are being talked about, and it alerts you when something new matches one of your saved searches.
 
@@ -43,7 +43,7 @@ Kestrel has four tabs.
 ![News view with an open article](docs/screenshots/news.png)
 
 **Trends** has two views:
-- **What's trending**: which actors, malware, ransomware groups, vendors and CVEs come up most in the last 7, 14 or 30 days, with a bar per day and, once there is enough history, "rising"/"new" badges. CVEs carry the product they affect (from the KEV catalog, otherwise the product the stories name most) and their EPSS score. Switch to **Heatmap** for one grid of the most-named names × days: darker means more stories that day, so waves and one-day spikes stand out. Click a name for its **profile**: aliases, origin, MITRE link, every story, names often mentioned alongside it and, on request, ATT&CK techniques and indicators from the full reports.
+- **What's trending**: which actors, malware, ransomware groups, vendors and CVEs come up most in the last 7, 14, 30 or 90 days, with a bar per day and, once there is enough history, "rising"/"new" badges. CVEs carry the product they affect (from the KEV catalog, otherwise the product the stories name most) and their EPSS score. Switch to **Heatmap** for one grid of the most-named names × days: darker means more stories that day, so waves and one-day spikes stand out. Click a name for its **profile**: aliases, origin, MITRE link, every story, names often mentioned alongside it and, on request, ATT&CK techniques and indicators from the full reports.
 - **Ransomware victims**: victims from leak sites (data from ransomware.live), filtered by your countries (default: DE, AT, CH), sector and group.
 
 | What's trending | Ransomware victims |
@@ -51,6 +51,17 @@ Kestrel has four tabs.
 | ![Trends](docs/screenshots/trends.png) | ![Ransomware victims](docs/screenshots/ransomware.png) |
 
 **Watches**: saved searches that alert you. See [What an alert looks like](#what-an-alert-looks-like).
+
+**Catalog** lets you search threat actors, malware, ransomware groups and vendors or products by name or alias. Filter by type, tag or collection. Article counts cover the last 30 days of enabled news feeds and exclude the ransomware tracker. The table starts with the most mentioned entities. Click a heading to sort, or use the sort menu on small screens. Kestrel remembers the sidebar filter, tag and sort order in your browser. Select a row to see its aliases, collections, watches and recent stories. Choose **Profile** for the full history.
+
+- **Watches** counts active entity and builder watches that include a positive entity, type or collection condition. Additional conditions still apply. Text searches and exclusions are outside this count.
+- Use **New collection** to create an empty collection. Select rows to add or remove tags and memberships together. Renaming a collection updates saved references. **Watch collection** follows changing membership. **Watch selected** uses the current selection of up to 40 entities.
+- Use **Preview matches** in the editor to test recognition against headlines and summaries from the last 30 days before saving.
+
+- Choose **Add entity** or **Edit**. Enter one alias per line. A trailing `*` matches prefixes. For ambiguous names, turn off name matching and add more specific aliases. Enter exact spellings for case-sensitive terms and source names to ignore where needed.
+- Use tags to organize the catalog. To monitor several entities together, add the same collection name to each, then select that collection in the query builder. Membership updates automatically. Collection names are case-sensitive. Remove a collection from watches before deleting it. Collections created in the sidebar can stay empty. A collection created only through entity edits must retain a member while referenced.
+- Disable recognition to stop new matches while preserving saved references. **Restore defaults** clears a built-in entry’s local edits. Custom entries can be disabled. Existing alerts remain in the inbox.
+- Configuration exports include custom entries and local overrides. Import merges them by stable ID, replacing local edits for matching IDs. Built-in data stays in the application.
 
 **Admin**: all settings, keyword lists, feeds (with a health check per feed), lookup services, device access, backups, export/import.
 
@@ -94,18 +105,31 @@ With the **bell** in the top right turned on, you also get a **desktop notificat
 
 | Kind | Alerts when … | Example |
 |---|---|---|
-| **Search** | a new article matches the search | `(Fortinet OR FortiGate) AND (zero-day OR "actively exploited") -webinar` |
+| **Query builder** | a story meets every required row and matches no exclusion | (Akira OR Qilin) AND a KEV CVE, excluding webinars |
+| **Text search** | a new article matches the search | `(Fortinet OR FortiGate) AND (zero-day OR "actively exploited") -webinar` |
 | **Actor / malware** | a new article names it or one of its aliases; for ransomware groups also new victims on their leak site | APT28, Akira, ClickFix, Fortinet |
 | **Ransomware victims** | a new victim matches country, sector, group or name | DE, AT, CH · Manufacturing |
 | **CISA KEV** | CISA adds a matching CVE, vendor or product to the KEV catalog | `Fortinet`, `Citrix NetScaler`, `CVE-2026-12345` |
 
-**Also search the full story** (search and actor watches): by default a watch sees what the feed delivers, usually the headline and a short teaser. With this switch on, Kestrel opens each new article once and reads the story itself (menus, sidebars, "related stories" and comments are left out), so a vendor or actor named only in the fifth paragraph still alerts. Such alerts say "found in the full text". The **Test** button can only use stories Kestrel has already read.
+### Building a watch
+
+Choose **Query builder** in **+ New watch**. Type a word or phrase, pick a catalog name or type, choose a keyword list, or look for any CVE or only CVEs in CISA KEV.
+
+1. Pick Akira, then choose **OR condition** in the same row and pick Qilin. Either group qualifies.
+2. Choose **AND condition** and select a CISA KEV CVE. The story must also mention a CVE in the catalog.
+3. Choose **Exclude** and enter webinar. Any match in an exclusion row rules out the story.
+
+Choose **OR group** when each alternative needs its own conditions. For example, put Akira and Cisco on separate rows in the first group, then Qilin and Fortinet on separate rows in the second. Excluding webinar gives `((Akira AND Cisco) OR (Qilin AND Fortinet)) AND NOT webinar`. Each group needs a positive condition. Exclusions, categories and search scope apply to every group.
+
+Use up to eight rows total across groups and exclusions, with 40 alternatives each and 120 characters per word or phrase. At least one positive row is required. Select up to 50 feed categories or leave them empty for all feeds. The live preview shows 30 days of matches, daily counts and sample stories. For deeper nesting, use **Text search**.
+
+**Search scope** defaults to headline and summary. The builder also offers **Headline** and **Full story**. Text and actor watches offer **Also search the full story**. Full story checks up to 120,000 characters of available body text alongside the headline and summary. Exclusions apply across that scope. Previews and backfills use cached bodies and fall back to feed text when unavailable.
 
 **Each alert explains itself**: the matching words are marked in a short excerpt (from the story if it was found in the full text), followed by the facts that matter: other actors, malware and vendors named in the story and its CVEs (with KEV); for a ransomware victim its country, sector, website and what the group writes; for a KEV entry the product, whether it is used by ransomware, EPSS and the patch deadline. Names and CVEs are clickable.
 
 **A new watch starts quiet**: it alerts on what arrives after you create it, so it doesn't flood you with old news. To see right away what it catches, leave **Start with matches from the last 7 days** on when you create it, or use **Show matches from the last 7 days** in an empty inbox. Both add real matches only.
 
-Create watches with **+ New watch** in the Watches tab, or with the **Watch** buttons: next to the News search (takes the search text), on every actor profile, and on the ransomware page (takes the filters). **Test on the last 30 days** shows what the watch would have found before you save it.
+Create watches with **+ New watch** in the Watches tab, or with the **Watch** buttons: next to the News search (takes the search text), on every actor profile, and on the ransomware page (takes the filters). For other watch types, **Test on the last 30 days** shows what the watch would have found before you save it.
 
 **Search syntax**:
 - Words match whole words, case doesn't matter. `zero-day` also finds "zero day".
@@ -131,8 +155,8 @@ flowchart LR
 1. **Feeds**: up to 8 at a time. Kestrel sends `If-None-Match` / `If-Modified-Since`, so unchanged feeds transfer nothing. Each article is stored once, unique per feed and link. An entry without a date gets the time it was first fetched.
 2. **KEV**: the full KEV catalog from CISA (JSON) is loaded at most every 12 hours. Kestrel records when each CVE first appeared.
 3. **Ransomware**: the newest victims on every fetch, plus the current month's list every 12 hours. Here too Kestrel records when each victim first appeared.
-4. **Full text**: only if a watch has "Also search the full story" on: the pages of the new articles are read, at most 60 per fetch, 4 at a time, each page once (a page that can't be read isn't tried again). Leak-site posts are skipped.
-5. **Watches**: each active watch looks only at what arrived since its last run, and every match enters the inbox once. The very first KEV download, the backlog of a newly added feed, and articles older than a week never alert. A new watch won't flood you with old items.
+4. **Full text**: when an active watch requests full text: the pages of the new articles are read, at most 60 per fetch, 4 at a time, each page once (a page that can't be read isn't tried again). Unrestricted full-text searches skip the ransomware feed by default.
+5. **Watches**: each active watch looks only at what arrived since its last run, and every match enters the inbox once. The very first KEV download and articles older than a week never alert. A new watch won't flood you with old items.
 6. **Backup**: once a day (see [Backups](#backups)).
 
 ### Why an article is at the top
@@ -150,8 +174,7 @@ Every article gets points:
 "Priority" sorting orders by points, then by date. The tier (High / Medium / Low) is the highest priority among the matched lists. A KEV CVE always makes an article **High**. At the top of each article, "Why you're seeing this" lists which list matched with which words.
 
 **Duplicates**: two articles from *different* sources count as the same story when they were published within 72 hours of each other and
-- name the same CVE in the headline, or
-- share enough headline words: at least 3 words in common and at least 50 % overlap, ignoring filler words like "new", "attack" or "security".
+share enough headline words: at least 3 words in common and at least 50 % overlap, ignoring filler words like "new", "attack" or "security".
 
 Window and threshold are adjustable under Admin → General.
 
@@ -163,7 +186,7 @@ To avoid false matches:
 - Only whole words count.
 - Names that are also ordinary words only count with context: "Play ransomware", not "Play".
 - Microsoft's old names are chemical elements (ZINC, MERCURY, IRIDIUM). They only count in exactly that spelling, and not as part of an all-caps company name like "MERCURY DRUG CORPORATION".
-- The catalog lives in [`entities.py`](src/cti_workbench/entities.py) and can be extended there. A test makes sure every alias belongs to exactly one name.
+- The built-in catalog lives in [`entities.py`](src/cti_workbench/entities.py) and can be extended there. A test makes sure every alias belongs to exactly one name. Local changes are stored in SQLite.
 
 ### How trends are counted
 
@@ -191,7 +214,7 @@ How often a feed "usually" posts comes from the dates of its own stories over th
 
 - **In articles**, domains and URLs count only when they are defanged (`evil[.]com`, `hxxp://`). Otherwise every news page would produce dozens of harmless domains. IPs, hashes, CVEs and so on are always recognised.
 - **The indicator lookup (`L`)** has no such filter and extracts everything you paste.
-- **An article's full text** is fetched only when you ask for it: `E` / "Extract from full article", or "Read reports" on a profile.
+- **An article's full text** can be fetched automatically for full-story watches or manually with `E` / "Extract from full article", or "Read reports" on a profile.
 
 ## Transparency: what data goes where
 
@@ -203,7 +226,7 @@ Kestrel sends **nothing** to vendors, analytics services or its developer. There
 | CISA (`cisa.gov`) | at most every 12 hours | a request for the public KEV catalog |
 | ransomware.live (`api.ransomware.live`) | on every fetch, plus the monthly list every 12 hours | requests for public victim lists |
 | FIRST EPSS (`api.first.org`) | when you open an article that names CVEs, or the Trends tab lists CVEs; cached for 24 hours | **only the CVE IDs**, e.g. `CVE-2026-1234` |
-| An article's web page | when you ask for the full text (`E`, "Read reports"), or for new articles while a watch has "Also search the full story" on (at most 60 per fetch, each page once) | a request for the article URL, like a normal page visit. Public internet addresses only, never your home network. |
+| An article's web page | when you ask for the full text (`E`, "Read reports"), or for new articles while a watch requests full text (at most 60 per fetch, each page once) | a request for the article URL, like a normal page visit. Public internet addresses only, never your home network. |
 | Lookup services (VirusTotal, Shodan, urlscan …) | **only when you click a link** | the indicator is part of the link your browser opens |
 | Tailscale | only with phone access or the homelab | connects your devices to each other. Content is end-to-end encrypted (WireGuard); Tailscale can't see it. |
 
@@ -241,7 +264,7 @@ So you know what you can rely on and what you can't:
 
 - **Headline and summary only**: recognition, trends and keyword lists see what the feed delivers, usually a short teaser. Anything that appears only deep in the article is missed, unless a watch reads the full story or you fetch it with `E`.
 - **Full text is a best effort**: some sites block automated visits or load the story with JavaScript; then the watch only sees the teaser. Pages that name many actors in passing (overviews, "how to" guides) can match too.
-- **The name catalog is curated**: Kestrel only recognises new groups once they're added to `entities.py`. Generic words like "Russian" or "China-nexus" are deliberately not mapped to an actor.
+- **The name catalog is curated**: Kestrel recognises groups listed in the built-in catalog or added locally through Catalog. Generic words like "Russian" or "China-nexus" are deliberately not mapped to an actor.
 - **Ransomware data is criminals' claims**: it comes from leak sites (via ransomware.live). It isn't verified and can be duplicated, wrong or late.
 - **Trends need history**: there are no comparison figures in the first weeks.
 - **Alerts only while Kestrel runs**: watches are checked on every fetch, so only while the app is running. Desktop notifications need an open browser tab. There are no push notifications to the phone.
@@ -336,7 +359,7 @@ Open `https://kestrel.<your-tailnet>.ts.net/auth?token=…` on your Mac. The fir
 - **Automatic**: once a day Kestrel copies the database and configuration to `data/backups/` and keeps the last 14 days. If the folder is empty, for example after a move, it backs up right away.
 - **Manual**: Admin → Data & backup → **Back up now**.
 - **Restore**: quit Kestrel, copy `workbench-DATE.db` over `data/workbench.db`, start Kestrel.
-- **Export / import**: Admin → Data & backup saves settings, feeds, keyword lists and watches as JSON, without articles. Handy for moving to another machine.
+- **Export / import**: Admin → Data & backup saves settings, feeds, keyword lists and watches as JSON, without articles. Imports match keyword lists by name and translate exported IDs for builder watches. A referenced list cannot be removed while a watch uses it, even when paused. Settings, feeds, lists and watches are committed together. An invalid watch, ambiguous list name or missing mapping cancels the import. Admin reports skipped feeds and lists each skipped watch with the same name and kind as an existing one. Older exports without list IDs need a fresh export if they contain list-based watches.
 
 ## Project layout and development
 
@@ -347,6 +370,7 @@ Python 3.11+ with FastAPI, SQLite, httpx and feedparser. The interface is plain 
 | `src/cti_workbench/main.py` | web server, API, sign-in, fetch loop |
 | `fetcher.py` | feeds, KEV, EPSS, full-text fetches (with the private-network guard) |
 | `matching.py` | keyword lists, points, duplicates |
+| `catalog.py` | local overrides, collections and recognition settings |
 | `entities.py` | actors, malware, ransomware groups and products with aliases |
 | `trends.py` | trend counts and profile pages |
 | `ransomware.py` | victims from ransomware.live |
@@ -354,7 +378,7 @@ Python 3.11+ with FastAPI, SQLite, httpx and feedparser. The interface is plain 
 | `health.py` | feed health: broken, empty and quiet feeds |
 | `ioc.py` | indicators from text and HTML |
 | `remote.py`, `backup.py`, `settings.py`, `db.py` | device access, backups, settings, database |
-| `static/` | interface: `app.js` (News, Admin), `trends.js`, `watches.js`, `tools.js` (lookup services), `style.css` |
+| `static/` | interface: `app.js` (News, Admin), `trends.js`, `watches.js`, `querybuilder.js`, `tools.js` (lookup services), `style.css` |
 | `Dockerfile`, `compose.yaml`, `deploy/` | homelab setup |
 | `tests/` | tests |
 
@@ -362,4 +386,23 @@ Python 3.11+ with FastAPI, SQLite, httpx and feedparser. The interface is plain 
 uv run pytest
 ```
 
+Run the optional Chromium tests against temporary databases at desktop and mobile widths. The first command downloads the browser.
+
+```bash
+uv run --group browser playwright install chromium
+uv run --group browser pytest browser_tests
+```
+
 The screenshots in `docs/screenshots/` show real public reports from the feeds. The watches in them are examples.
+
+### Reliability
+All time includes retained articles. Unsaved note drafts persist in browser storage until saved. Status polling uses an incremental event cursor. Catalog conflicts are isolated on startup and retained in exports.
+
+### Matching
+Duplicate grouping requires title similarity even with a shared CVE. Source exclusions affect News only. Trend periods extend to 90 days. Watch previews report cached and feed-only coverage. The refresh budget remains 60 pages.
+
+### Daily use and recovery
+Admin → Data shows system health. A successful refresh retrieved at least one feed. Verify a backup there before restoring. Stop Kestrel, move workbench.db and its -wal and -shm files together to a safe folder, copy the verified backup to data/workbench.db, restart and check the article and watch counts. Configuration imports preview inside a rolled-back transaction. Muting keeps inbox alerts.
+
+### Code organization
+Configuration transfer lives in configuration.py. Catalog routes, alert explanations and inbox operations have separate modules. Browser modules include articles.js and admin.js. Run .venv/bin/python -m pytest tests browser_tests with Playwright browsers installed.

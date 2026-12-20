@@ -77,7 +77,7 @@ export function initTrends(deps) {
 
   // ----- entity search -----
   let entityList = [];
-  api("/api/entities").then((list) => {
+  const refreshEntities = () => api("/api/entities").then((list) => {
     entityList = list;
     $("#tr-entities").replaceChildren(...list.flatMap((e) => [e.name, ...e.aliases].map((n) => h("option", { value: n }, e.name !== n ? e.name : null))));
   }).catch(() => {});
@@ -89,6 +89,7 @@ export function initTrends(deps) {
   });
 
   function show() {
+    refreshEntities();
     paintMode();
     $("#tr-mentions").classList.toggle("hidden", st.mode !== "mentions");
     $("#tr-ransom").classList.toggle("hidden", st.mode !== "ransomware");
@@ -99,8 +100,8 @@ export function initTrends(deps) {
   async function loadMentions() {
     const box = $("#tr-mentions");
     if (!box.childElementCount) box.append(h("div", { class: "empty-state" }, "Loading…"));
-    const d = await api(`/api/trends?days=${st.days}`);
-    const period = h("div", { class: "seg" }, ...[[7, "7 days"], [14, "14 days"], [30, "30 days"]].map(([v, t]) =>
+    const d = await api(`/api/trends?days=${st.days}&collection=${encodeURIComponent(st.collection || "")}`);
+    const period = h("div", { class: "seg" }, ...[[7, "7 days"], [14, "14 days"], [30, "30 days"], [90, "90 days"]].map(([v, t]) =>
       h("button", { class: st.days === v ? "active" : "", onclick: () => { st.days = v; save(); loadMentions(); } }, t)));
     const view = h("div", { class: "seg", title: "Lists per type, or one heatmap of the most named" }, ...[["lists", "Lists"], ["heatmap", "Heatmap"]].map(([v, t]) =>
       h("button", { class: st.view === v ? "active" : "", onclick: () => { st.view = v; save(); loadMentions(); } }, t)));
@@ -108,6 +109,7 @@ export function initTrends(deps) {
       h("div", { class: "tname-wrap" },
         h("div", { class: "tname" + (r.type === "cve" ? " cve" : "") }, h("span", { title: r.name }, r.name), r.origin && r.origin !== "crime" ? flag(r.origin) : null,
           r.kev ? h("span", { class: "tag solid-kev" }, "KEV") : null),
+        h("div", {class:"tsub"}, r.sources.join(", ")),
         r.label || r.epss ? h("div", { class: "tsub" }, epssTag(r.epss),
           r.label ? h("span", { title: r.kev_name || (r.label_from === "news" ? "Product named most often alongside it in the stories" : "") }, r.label) : null) : null),
       sparkline(r.spark),
@@ -121,9 +123,10 @@ export function initTrends(deps) {
       h("div", { class: "trend-bar" },
         h("div", {}, h("div", { class: "eyebrow" }, `${d.comparable ? `Last ${st.days} days vs the ${st.days} before` : `Last ${st.days} days`} · ${d.articles} stories`),
           h("div", { class: "muted small", title: `${entityList.length || "~170"} known actors, malware, ransomware groups and vendors, with their aliases. A name counts at most ${d.per_source_cap} stories per source, so one chatty source can't dominate.` },
-            `Stories naming each actor, malware family or vendor · at most ${d.per_source_cap} per source`,
-            d.comparable ? "" : ` · trend badges from ${new Date(d.comparable_from).toLocaleDateString(undefined, { day: "numeric", month: "short" })}`)),
-        h("span", { class: "spacer" }), view, period),
+            `History from ${d.history_start?.slice(0,10) || "—"} · at most ${d.per_source_cap} per source`,
+            d.comparable || !d.history_start ? "" : ` · trend badges from ${new Date(d.comparable_from).toLocaleDateString(undefined, { day: "numeric", month: "short" })}`)),
+        h("span", { class: "spacer" }), h("select", {class:"input", "aria-label":"Collection", onchange:e=>{ st.collection=e.target.value; loadMentions(); }},
+          h("option", {value:""}, "All collections"), ...d.collections.map(n=>h("option",{selected:n===st.collection},n))), view, period),
       d.movers.length ? h("div", { class: "movers" }, h("span", { class: "eyebrow" }, "Spiking"),
         ...d.movers.map((m) => h("button", { class: "mover", onclick: () => openEntity(m.id) }, m.name, h("b", {}, m.prev, icon("arrow-right"), m.count)))) : null,
       st.view === "heatmap" ? heatmap(d) : h("div", { class: "tgrid masonry" + (d.comparable ? "" : " no-delta") },
@@ -176,7 +179,10 @@ export function initTrends(deps) {
     $("#tab-trends").classList.add("with-panel");
     if (!keepScroll) panel.replaceChildren(h("div", { class: "empty-state" }, "Loading…"));
     if (history.state?.entity !== id) history.pushState({ ...history.state, entity: id }, "");
-    try { renderEntity(await api(`/api/entities/${encodeURIComponent(id)}?days=30`)); }
+    try {
+      const page = await api(`/api/entities/${encodeURIComponent(id)}?days=30`);
+      if (st.entity === id) renderEntity(page);
+    }
     catch (e) { panel.replaceChildren(h("div", { class: "empty-state" }, `Failed: ${e.message}`)); }
   }
   function closeEntity() {
@@ -217,7 +223,7 @@ export function initTrends(deps) {
       try {
         const r = await api(`/api/entities/${encodeURIComponent(e.id)}/collect`, { method: "POST" });
         toast(`Read ${r.collected} report${r.collected === 1 ? "" : "s"}` + (r.collect_failed ? ` · ${r.collect_failed} couldn't be loaded` : ""));
-        renderEntity(r);
+        if (st.entity === e.id) renderEntity(r);
       } catch (err) { toast(err.message); collectBtn.disabled = false; }
     } }, `Read ${Math.min(8, p.reports_unscanned)} more report${p.reports_unscanned === 1 ? "" : "s"}`);
 
@@ -248,7 +254,7 @@ export function initTrends(deps) {
             h("div", {}, h("div", { class: "eyebrow" }, "Countries"), ...v.by_country.map((c) => hbar(countryName(c.country), c.count, v.by_country[0].count))),
             h("div", {}, h("div", { class: "eyebrow" }, "Sectors"), ...v.by_sector.map((c) => hbar(c.sector, c.count, v.by_sector[0].count)))),
           h("ul", { class: "victims compact" }, ...v.recent.slice(0, 10).map(victimRow))) : null,
-        p.co_mentions.length ? h("div", { class: "section" }, h("h3", {}, "Often mentioned together"),
+        p.co_mentions.length ? h("details", { class: "section" }, h("summary", {}, "Often mentioned together"),
           h("div", { class: "chips" }, ...p.co_mentions.map((c) => h("button", { class: "chip", onclick: () => openEntity(c.id) }, `${c.name} · ${c.count}`)))) : null,
         h("div", { class: "section" },
           h("div", { class: "section-head" }, h("h3", {}, "Techniques & indicators from reports"), p.reports_unscanned ? collectBtn : null),

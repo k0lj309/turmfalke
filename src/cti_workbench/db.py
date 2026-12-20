@@ -119,6 +119,26 @@ class Database:
         self._lock = threading.RLock()
         with self.tx() as c:
             c.executescript(SCHEMA)
+            for table, fields in {"articles": ["event_seq INTEGER"], "alerts": ["event_seq INTEGER", "suppressed INTEGER DEFAULT 0"],
+                                  "watches": ["muted_until TEXT", "last_match TEXT"]}.items():
+                cols = {r[1] for r in c.execute(f"PRAGMA table_info({table})")}
+                for field in fields:
+                    if field.split()[0] not in cols:
+                        c.execute(f"ALTER TABLE {table} ADD COLUMN {field}")
+            c.execute("INSERT OR IGNORE INTO meta VALUES('event_seq','0')")
+            for table in ("articles", "alerts"):
+                c.execute(f"CREATE INDEX IF NOT EXISTS idx_{table}_event ON {table}(event_seq)")
+                c.execute(f"""CREATE TRIGGER IF NOT EXISTS notify_{table} AFTER INSERT ON {table}
+                    BEGIN
+                    UPDATE meta SET value=value+1 WHERE key='event_seq';
+                    UPDATE {table} SET event_seq=(SELECT value FROM meta WHERE key='event_seq') WHERE rowid=new.rowid;
+                    END""")
+            c.execute("""CREATE TRIGGER IF NOT EXISTS suppress_muted AFTER INSERT ON alerts
+                WHEN (SELECT muted_until FROM watches WHERE id=new.watch_id) > new.created
+                BEGIN UPDATE alerts SET suppressed=1 WHERE id=new.id; END""")
+            c.execute("""CREATE TRIGGER IF NOT EXISTS watch_matched AFTER INSERT ON alerts
+                BEGIN UPDATE watches SET last_match=new.created WHERE id=new.watch_id; END""")
+            c.execute("UPDATE watches SET last_match=(SELECT max(created) FROM alerts WHERE watch_id=watches.id) WHERE last_match IS NULL")
             # when a victim / KEV entry was first seen here ('' = before watches existed)
             for table in ("ransom_victims", "kev"):
                 cols = {r[1] for r in c.execute(f"PRAGMA table_info({table})")}
@@ -131,6 +151,8 @@ class Database:
                     c.execute(f"ALTER TABLE feeds ADD COLUMN {col} {decl}")
         self._seed()
         self._dedupe_links()
+        from .catalog import load
+        self.catalog = load(self)
 
     @contextmanager
     def tx(self) -> Iterator[sqlite3.Connection]:
@@ -141,6 +163,15 @@ class Database:
             except Exception:
                 self._conn.rollback()
                 raise
+
+    @contextmanager
+    def catalog_transaction(self):
+        """Publish the new matcher and empty article cache only after commit."""
+        with self._lock:
+            with self.tx() as c:
+                pending = {"catalog": self.catalog}
+                yield c, pending
+            self.catalog = pending["catalog"]
 
     def query(self, sql: str, params: tuple | list = ()) -> list[sqlite3.Row]:
         with self._lock:

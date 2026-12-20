@@ -104,7 +104,7 @@ def get_settings(db: Database) -> dict[str, Any]:
     return {k: stored.get(k, d) for k, d in DEFAULTS.items()}
 
 
-def update_settings(db: Database, patch: dict[str, Any]) -> dict[str, Any]:
+def merged_settings(db: Database, patch: dict[str, Any]) -> dict[str, Any]:
     """Validate and merge; raises ValueError with a readable message."""
     current = get_settings(db)
     for key, value in patch.items():
@@ -114,5 +114,10 @@ def update_settings(db: Database, patch: dict[str, Any]) -> dict[str, Any]:
             current[key] = VALIDATORS[key](value)
         except (TypeError, ValueError) as exc:
             raise ValueError(f"{key}: {exc}") from None
+    return current
+
+
+def update_settings(db: Database, patch: dict[str, Any]) -> dict[str, Any]:
+    current = merged_settings(db, patch)
     db.set_meta("settings", json.dumps(current))
     return current

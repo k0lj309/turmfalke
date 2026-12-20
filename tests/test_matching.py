@@ -37,6 +37,6 @@ def test_group_duplicates_by_cve_and_words():
     ]
     out = group_duplicates(items)
     ids = [o["id"] for o in out]
-    assert ids == ["1", "3", "5", "6"]
-    assert [d["id"] for d in out[0]["dupes"]] == ["2"]
-    assert [d["id"] for d in out[1]["dupes"]] == ["4"]
+    assert ids == ["1", "2", "3", "5", "6"]
+    assert [d["id"] for d in out[0]["dupes"]] == []
+    assert [d["id"] for d in out[2]["dupes"]] == ["4"]

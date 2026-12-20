@@ -21,7 +21,8 @@ from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Red
 from fastapi.staticfiles import StaticFiles
 
 from . import backup, fetcher, health, ioc, ransomware, remote, trends, watches
-from .entities import BY_ID as ENTITY_BY_ID, ENTITIES
+from . import catalog_api
+from .configuration import export_config, apply_import, _terms
 from .settings import DEFAULTS as SETTING_DEFAULTS, LOOKUP_TYPES, get_settings, update_settings
 from .db import Database
 from .matching import KeywordList, find_matches, group_duplicates, score
@@ -72,7 +73,7 @@ def create_app(
     its address: behind a reverse proxy everything looks like 127.0.0.1), the Mac-only
     Tailscale listener is off, and allowed_hosts (if given) limits the Host header."""
     db = Database(db_path)
-    index = trends.EntityIndex()
+    index = trends.EntityIndex(db)
     if refresh_minutes is not None:
         update_settings(db, {"refresh_minutes": refresh_minutes})
     cfg = lambda: get_settings(db)  # noqa: E731 - always read fresh, the admin page can change it
@@ -82,6 +83,7 @@ def create_app(
 
     async def do_refresh(feed_id: int | None = None) -> dict:
         async with refresh_lock:
+            db.set_meta("last_attempt", fetcher.now_iso())
             state["refreshing"] = True
             try:
                 result = await fetcher.refresh_all(db, feed_id, keep_days=cfg()["retention_days"], curl=cfg()["curl_fallback"])
@@ -93,7 +95,7 @@ def create_app(
                         log.exception("ransomware.live refresh failed")
                     if backup.due(db):
                         try:
-                            await asyncio.to_thread(backup.make_backup, db, _export_config())
+                            await asyncio.to_thread(backup.make_backup, db, export_config(db))
                         except Exception:
                             log.exception("backup failed")
                 try:  # watches that read the full story: fetch the new pages first
@@ -106,6 +108,8 @@ def create_app(
                     result["watch_alerts"] = await asyncio.to_thread(watches.run, db, index.of)
                 except Exception:
                     log.exception("watches failed")
+                if result["feeds"] > len(result["errors"]):
+                    db.set_meta("last_success", fetcher.now_iso())
                 state["last_result"] = result
                 return result
             finally:
@@ -196,6 +200,8 @@ def create_app(
         if request.method not in ("GET", "HEAD", "OPTIONS") and request.headers.get("x-ctiwb") != "1":
             return JSONResponse({"detail": "missing X-CTIWB header"}, status_code=403)
         resp = await call_next(request)
+        if request.url.path.startswith("/static/") and request.url.path.endswith((".css", ".js")):
+            resp.headers["Cache-Control"] = "no-cache"
         resp.headers.update(SECURITY_HEADERS)
         return resp
 
@@ -251,11 +257,23 @@ def create_app(
         q: str | None,
         unread: bool,
         starred: bool,
-        since_fetched: str | None = None,
+        since_fetched: str | None = None, event_range=None, aid=None, notes=False,
     ) -> list[dict]:
         cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
         where = ["a.published >= ?", "f.enabled = 1"]
         params: list[Any] = [cutoff]
+        if not days:
+            where, params = ["f.enabled = 1"], []
+        if aid or (not days and starred):
+            where, params = ["1"], []
+        if notes and not days:
+            where, params = ["a.note != ''"], []
+        if aid:
+            where.append("a.id=?")
+            params.append(aid)
+        if event_range:
+            where.append("a.event_seq > ? AND a.event_seq <= ?")
+            params.extend(event_range)
         if feed:
             where.append("a.feed_id = ?")
             params.append(feed)
@@ -277,7 +295,7 @@ def create_app(
         rows = db.query(
             "SELECT a.id, a.title, a.link, a.summary, a.published, a.fetched, a.read, a.starred, a.note, "
             "a.feed_id, f.name AS source, f.category FROM articles a JOIN feeds f ON f.id = a.feed_id "
-            f"WHERE {' AND '.join(where)} ORDER BY a.published DESC LIMIT 6000",
+            f"WHERE {' AND '.join(where)} ORDER BY a.published DESC",
             params,
         )
         return [dict(r) for r in rows]
@@ -301,8 +319,8 @@ def create_app(
             # 3 = high (high-priority list or KEV CVE), 2 = medium, 1 = low, 0 = no match
             it["tier"] = 3 if it["kev"] else max((m["priority"] for m in it["matches"]), default=0)
             it["entities"] = [
-                {"id": e, "name": ENTITY_BY_ID[e].name, "type": ENTITY_BY_ID[e].type}
-                for e in sorted(index.of(it), key=lambda x: ENTITY_BY_ID[x].type)
+                {"id": e, "name": db.catalog.by_id[e].name, "type": db.catalog.by_id[e].type}
+                for e in sorted(index.of(it), key=lambda x: db.catalog.by_id[x].type)
             ]
 
     @app.get("/api/articles")
@@ -316,11 +334,13 @@ def create_app(
         starred: bool = False,
         sort: str = "priority",
         group: bool = True,
-        limit: int = 400,
+        limit: int = 400, aid: str | None = None, exclude: str = "",
     ):
-        days = max(0.1, min(days, 60))
+        days = max(0, min(days, 60))
         lists = _keyword_lists(db)
-        items = _load_articles(days, feed, category, q, unread, starred)
+        items = _load_articles(days, feed, category, q, unread, starred, aid=aid, notes=list=="notes")
+        excluded = set(exclude.split(","))
+        items = [i for i in items if str(i["feed_id"]) not in excluded]
         _annotate(items, lists)
 
         day_ago = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()
@@ -334,6 +354,8 @@ def create_app(
         for key in ["all", "matched", "kev", "high", "starred", "today", "unmatched"] + [str(kl.id) for kl in lists]:
             counts[key] = counts[f"u:{key}"] = 0
         for it in items:
+            if it["note"]:
+                bump("notes", it)
             bump("all", it)
             bump("matched" if (it["matches"] or it["kev"]) else "unmatched", it)
             if it["kev"]:
@@ -348,7 +370,9 @@ def create_app(
                 bump(str(m["list_id"]), it)
         counts["unread"] = counts["u:all"]
 
-        if list == "matched":
+        if list == "notes":
+            items = [i for i in items if i["note"]]
+        elif list == "matched":
             items = [i for i in items if i["matches"] or i["kev"]]
         elif list == "unmatched":
             items = [i for i in items if not i["matches"] and not i["kev"]]
@@ -365,14 +389,14 @@ def create_app(
         else:
             items.sort(key=lambda i: (i["score"], i["published"]), reverse=True)
 
-        if group:
+        if group and list != "notes" and not starred:
             c = cfg()
             items = group_duplicates(items, c["group_window_hours"], c["group_threshold"])
         else:
             for it in items:
                 it["dupes"] = []
         total = len(items)
-        return {"items": items[: max(1, min(limit, 2000))], "total": total, "counts": counts}
+        return {"items": items if not days and (starred or list == "notes") else items[: max(1, min(limit, 2000))], "total": total, "counts": counts}
 
     @app.patch("/api/articles/{aid}")
     def update_article(aid: str, body: dict = Body(...)):
@@ -558,17 +582,6 @@ def create_app(
     def keywords():
         return [_kl_row(r) for r in db.query("SELECT * FROM keyword_lists ORDER BY position, id")]
 
-    def _terms(v: Any) -> list[str]:
-        if isinstance(v, str):
-            v = v.splitlines()
-        seen, out = set(), []
-        for t in v or []:
-            t = str(t).strip()
-            if t and t.lower() not in seen:
-                seen.add(t.lower())
-                out.append(t[:200])
-        return out[:500]
-
     @app.post("/api/keywords")
     def add_keywords(body: dict = Body(...)):
         name = str(body.get("name", "")).strip()[:80] or "New list"
@@ -622,6 +635,7 @@ def create_app(
     @app.delete("/api/keywords/{kid}")
     def delete_keywords(kid: int):
         with db.tx() as c:
+            watches.protect_lists(c, {kid})
             c.execute("DELETE FROM keyword_lists WHERE id = ?", (kid,))
         return {"ok": True}
 
@@ -646,7 +660,7 @@ def create_app(
         return await do_refresh()
 
     @app.get("/api/status")
-    def status(since: str | None = None):
+    def status(since: str | None = None, cursor: int | None = None):
         out: dict[str, Any] = {
             "last_refresh": db.get_meta("last_refresh"),
             "refreshing": state["refreshing"],
@@ -659,30 +673,26 @@ def create_app(
             "watch_alerts": [],
             "feed_problems": [{"name": p["name"], "label": p["label"]} for p in health.attention(db)],
         }
-        if since:
-            out["watch_alerts"] = watches.new_since(db, since)
+        end = int(db.get_meta("event_seq") or 0)
+        out["cursor"] = end
+        if since or cursor is not None:
+            out["watch_alerts"] = watches.new_since(db, since) if cursor is None else [dict(r) for r in db.query(
+                "SELECT a.id,a.event_seq,a.title,a.source,w.name AS watch FROM alerts a JOIN watches w ON w.id=a.watch_id "
+                "WHERE a.event_seq>? AND a.event_seq<=? AND w.enabled AND NOT a.read "
+                "AND NOT a.suppressed ORDER BY a.event_seq", (cursor,end))]
             c = cfg()
             lists = [kl for kl in _keyword_lists(db) if kl.priority >= c["alert_min_priority"]]
-            items = _load_articles(2, None, None, None, True, False, since_fetched=since)
+            items = _load_articles(2, None, None, None, True, False, since_fetched=since if cursor is None else None, event_range=(cursor,end) if cursor is not None else None)
             _annotate(items, lists)
             out["alerts"] = [
                 {"id": i["id"], "title": i["title"], "source": i["source"],
                  "lists": [m["name"] for m in i["matches"]], "kev": i["kev"] if c["alert_on_kev"] else []}
                 for i in items if i["matches"] or (i["kev"] and c["alert_on_kev"])
-            ][:20]
+             ]
         out["now"] = fetcher.now_iso()
         return out
 
     # --- admin: settings, stats, export/import, maintenance ----------------------
-
-    def _export_config() -> dict:
-        feeds = [dict(r) | {"enabled": bool(r["enabled"])} for r in db.query("SELECT name, url, category, enabled FROM feeds ORDER BY category, name")]
-        lists = [
-            {"name": r["name"], "color": r["color"], "priority": r["priority"], "terms": json.loads(r["terms"]), "enabled": bool(r["enabled"])}
-            for r in db.query("SELECT * FROM keyword_lists ORDER BY position, id")
-        ]
-        return {"app": "kestrel", "version": 1, "exported": fetcher.now_iso(), "settings": cfg(), "feeds": feeds,
-                "keyword_lists": lists, "watches": watches.export(db)}
 
     @app.get("/api/settings")
     def read_settings():
@@ -759,8 +769,8 @@ def create_app(
         return {r["cve"] for r in db.query("SELECT cve FROM kev")}
 
     @app.get("/api/trends")
-    async def get_trends(days: int = 7):
-        data = await asyncio.to_thread(trends.trends, db, index, _kev_set(), max(1, min(days, 30)))
+    async def get_trends(days: int = 7, collection: str = ""):
+        data = await asyncio.to_thread(trends.trends, db, index, _kev_set(), max(1, min(days, 90)), collection=collection)
         try:  # EPSS for the CVE list (cached a day); never hold the page up for it
             scores = await asyncio.wait_for(fetcher.epss_for(db, [r["id"] for r in data["cves"]]), 5)
         except Exception:
@@ -769,9 +779,12 @@ def create_app(
             r["epss"] = scores.get(r["id"])
         return data
 
+    app.include_router(catalog_api.router(db, index))
+
     @app.get("/api/entities")
     def list_entities():
-        return [{"id": e.id, "name": e.name, "type": e.type, "aliases": e.aliases} for e in ENTITIES]
+        return [{k: entry[k] for k in ("id", "name", "type", "aliases", "collections", "enabled")}
+                for entry in db.catalog.records.values()]
 
     @app.get("/api/entities/{eid}")
     def get_entity(eid: str, days: int = 30):
@@ -783,7 +796,7 @@ def create_app(
     @app.post("/api/entities/{eid}/collect")
     async def collect_entity(eid: str, days: int = 30):
         """Download full text of recent reports about this entity to mine TTPs and IOCs."""
-        if eid not in ENTITY_BY_ID:
+        if eid not in db.catalog.by_id:
             raise HTTPException(404, "unknown entity")
         todo = trends.collect_candidates(db, index, eid, max(7, min(days, 90)))
         sem = asyncio.Semaphore(4)
@@ -808,8 +821,7 @@ def create_app(
     @app.get("/api/ransomware")
     def ransomware_summary(days: int = 90, countries: str = "", sector: str = "", group: str = ""):
         data = ransomware.summary(db, max(7, min(days, 365)), [c for c in countries.split(",") if c], sector, group)
-        from .entities import rl_group_to_entity
-        mapping = rl_group_to_entity()
+        mapping = {g.lower(): e.id for e in db.catalog.active for g in e.rl_groups}
         for g in data["top_groups"]:
             g["entity"] = mapping.get(g["group"].lower())
         return data
@@ -822,6 +834,7 @@ def create_app(
     @app.get("/api/admin/stats")
     def admin_stats():
         one = lambda sql: db.one(sql)["n"]  # noqa: E731
+        states = [f["state"] for f in health.feeds(db).values()]
         size = 0
         if db.path != ":memory:":
             for suffix in ("", "-wal"):
@@ -841,6 +854,10 @@ def create_app(
             "kev_fetched": db.get_meta("kev_fetched"),
             "last_refresh": db.get_meta("last_refresh"),
             "oldest": (db.one("SELECT MIN(published) AS n FROM articles") or {"n": None})["n"],
+            "last_attempt": db.get_meta("last_attempt"), "last_success": db.get_meta("last_success"),
+            "last_backup": db.get_meta("last_backup"), "integrity": db.get_meta("integrity"),
+            "conflicts": db.catalog.conflicts, "healthy": states.count("ok"),
+            "inactive": sum(s in ("quiet","empty","off","pending") for s in states),
             "db_bytes": size,
             "db_path": db.path,
         }
@@ -848,7 +865,7 @@ def create_app(
     @app.get("/api/admin/export")
     def admin_export():
         return JSONResponse(
-            _export_config(),
+            export_config(db),
             headers={"Content-Disposition": f'attachment; filename="kestrel-config-{datetime.now():%Y-%m-%d}.json"'},
         )
 
@@ -860,59 +877,27 @@ def create_app(
     @app.post("/api/backups")
     async def backup_now():
         try:
-            res = await asyncio.to_thread(backup.make_backup, db, _export_config())
+            res = await asyncio.to_thread(backup.make_backup, db, export_config(db))
         except Exception as exc:
             raise HTTPException(500, f"Backup failed: {exc}")
         return res
 
+    @app.post("/api/backups/verify")
+    def verify_backup(body: dict):
+        name = body.get("db")
+        if name not in {b["db"] for b in backup.list_backups(db)}:
+            raise HTTPException(404, "Backup not found")
+        ok = backup.verify(backup.backup_dir(db) / name)
+        db.set_meta("integrity", name + (" OK" if ok else " failed"))
+        return {"ok": ok}
+
+    @app.post("/api/admin/import/preview")
+    def preview_import(body: dict):
+        return apply_import(db, wake, body, True)
+
     @app.post("/api/admin/import")
     def admin_import(body: dict = Body(...)):
-        if body.get("app") not in ("kestrel", "cti-workbench"):
-            raise HTTPException(400, "This is not a Kestrel config export")
-        replace_lists = bool(body.get("replace_keyword_lists"))
-        added_feeds = updated_lists = added_lists = 0
-        try:
-            if isinstance(body.get("settings"), dict):
-                update_settings(db, {k: v for k, v in body["settings"].items() if k in SETTING_DEFAULTS})
-        except ValueError as exc:
-            raise HTTPException(400, f"settings: {exc}")
-        with db.tx() as c:
-            for f in body.get("feeds", [])[:500]:
-                url = str(f.get("url", "")).strip()
-                if urlparse(url).scheme not in ("http", "https"):
-                    continue
-                cur = c.execute(
-                    "INSERT OR IGNORE INTO feeds(name, url, category, enabled) VALUES(?,?,?,?)",
-                    (str(f.get("name") or url)[:120], url, str(f.get("category") or "News")[:40], int(bool(f.get("enabled", True)))),
-                )
-                added_feeds += cur.rowcount
-            if replace_lists:
-                c.execute("DELETE FROM keyword_lists")
-            existing = {r["name"].lower(): r["id"] for r in c.execute("SELECT id, name FROM keyword_lists")}
-            for pos, kl in enumerate(body.get("keyword_lists", [])[:100]):
-                name = str(kl.get("name", "")).strip()[:80]
-                if not name:
-                    continue
-                vals = (str(kl.get("color") or "#ffc81f")[:20], max(1, min(3, int(kl.get("priority") or 2))),
-                        json.dumps(_terms(kl.get("terms"))), int(bool(kl.get("enabled", True))))
-                if name.lower() in existing:
-                    c.execute("UPDATE keyword_lists SET color=?, priority=?, terms=?, enabled=? WHERE id=?", (*vals, existing[name.lower()]))
-                    updated_lists += 1
-                else:
-                    c.execute("INSERT INTO keyword_lists(color, priority, terms, enabled, name, position) VALUES(?,?,?,?,?,?)", (*vals, name, 100 + pos))
-                    added_lists += 1
-        have = {(w["name"].lower(), w["kind"]) for w in db.query("SELECT name, kind FROM watches")}
-        added_watches = 0
-        for w in body.get("watches", [])[:200]:
-            name, kind = str(w.get("name", "")).strip(), str(w.get("kind", ""))
-            if not name or (name.lower(), kind) in have:
-                continue
-            try:
-                watches.create(db, name, kind, w.get("spec") or {}, bool(w.get("enabled", True)))
-                added_watches += 1
-            except ValueError:
-                continue
-        return {"added_feeds": added_feeds, "added_lists": added_lists, "updated_lists": updated_lists, "added_watches": added_watches}
+        return apply_import(db, wake, body, False)
 
     @app.post("/api/admin/action")
     async def admin_action(body: dict = Body(...)):

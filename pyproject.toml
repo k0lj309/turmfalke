@@ -17,6 +17,9 @@ kestrel = "cti_workbench.main:run"
 cti-workbench = "cti_workbench.main:run"  # old name, kept so existing setups keep working
 
 [dependency-groups]
+browser = [
+    "playwright>=1.66.1",
+]
 dev = ["pytest>=8.3"]
 
 [build-system]

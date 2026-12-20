@@ -8,7 +8,8 @@ from datetime import datetime, timedelta, timezone
 
 from . import ransomware
 from .db import Database
-from .entities import BY_ID, MATCHER, TYPE_LABELS
+from .entities import TYPE_LABELS
+from .catalog import DEFAULT
 from .ioc import extract
 
 CVE_RE = re.compile(r"CVE-\d{4}-\d{4,7}", re.IGNORECASE)
@@ -19,22 +20,26 @@ SKIP_CATEGORIES = ("Ransomware",)  # leak-site victim posts: covered by the vict
 class EntityIndex:
     """Caches which entities each article mentions (title + summary)."""
 
-    def __init__(self) -> None:
+    def __init__(self, db=None) -> None:
+        self.db = db
         self._cache: dict[str, frozenset[str]] = {}
 
     def of(self, art: dict) -> frozenset[str]:
-        hit = self._cache.get(art["id"])
+        catalog = self.db.catalog if self.db else DEFAULT
+        cache = catalog.cache if self.db else self._cache
+        hit = cache.get(art["id"])
         if hit is None:
-            hit = frozenset(MATCHER.find(f"{art['title']}\n{art['summary']}", art.get("source", "")))
-            if len(self._cache) > 50_000:
-                self._cache.clear()
-            self._cache[art["id"]] = hit
+            hit = frozenset(catalog.matcher.find(f"{art['title']}\n{art['summary']}", art.get("source", "")))
+            if len(cache) > 50_000:
+                cache.clear()
+            cache[art["id"]] = hit
         return hit
 
 
-def _articles(db: Database, since: datetime) -> list[dict]:
+def _articles(db: Database, since: datetime, *, include_content=True) -> list[dict]:
+    content = "a.content," if include_content else ""
     rows = db.query(
-        "SELECT a.id, a.title, a.summary, a.published, a.link, a.read, a.starred, a.content, "
+        f"SELECT a.id, a.title, a.summary, a.published, a.link, a.read, a.starred, {content} "
         "f.name AS source, f.category FROM articles a JOIN feeds f ON f.id = a.feed_id "
         f"WHERE f.enabled = 1 AND a.published >= ? AND f.category NOT IN ({','.join('?' * len(SKIP_CATEGORIES))}) "
         "ORDER BY a.published DESC",
@@ -47,23 +52,28 @@ def _is_spiking(cur: int, prev: int) -> bool:
     return cur >= 3 and (prev == 0 or cur >= 2 * prev + 1)
 
 
-def trends(db: Database, index: EntityIndex, kev: set[str], days: int = 7, top: int = 12) -> dict:
+def trends(db: Database, index: EntityIndex, kev: set[str], days: int = 7, top: int = 12, collection: str = "") -> dict:
     now = datetime.now(timezone.utc)
     start = now - timedelta(days=days)
     prev_start = start - timedelta(days=days)
     # one value per calendar day of the period (the first day is partial), so every counted story shows up
     spark_days = days + 1
     spark_start = start.date()
-    arts = _articles(db, min(prev_start, datetime.combine(spark_start, datetime.min.time(), timezone.utc)))
+    arts = _articles(db, min(prev_start, datetime.combine(spark_start, datetime.min.time(), timezone.utc)), include_content=False)
 
     # (key, source) -> articles, per period; capped per source when summed
     cur_src: Counter = Counter()
     prev_src: Counter = Counter()
     spark_src: Counter = Counter()  # (key, day, source)
     cve_products: dict[str, Counter] = defaultdict(Counter)  # CVE -> vendors/products named alongside it
+    article_count = 0
     for a in arts:
         ts = datetime.fromisoformat(a["published"])
         keys = set(index.of(a)) | {c.upper() for c in CVE_RE.findall(f"{a['title']}\n{a['summary']}")}
+        if collection:
+            keys.intersection_update(db.catalog.collections.get(collection, set()))
+        if ts >= start and (keys or not collection):
+            article_count += 1
         day = ts.date().isoformat()
         for k in keys:
             spark_src[(k, day, a["source"])] += 1
@@ -71,7 +81,7 @@ def trends(db: Database, index: EntityIndex, kev: set[str], days: int = 7, top: 
                 cur_src[(k, a["source"])] += 1
                 if k.startswith("CVE-"):
                     for p in keys:
-                        if not p.startswith("CVE-") and BY_ID[p].type == "product":
+                        if not p.startswith("CVE-") and db.catalog.by_id[p].type == "product":
                             cve_products[k][p] += 1
             elif ts >= prev_start:
                 prev_src[(k, a["source"])] += 1
@@ -94,14 +104,15 @@ def trends(db: Database, index: EntityIndex, kev: set[str], days: int = 7, top: 
 
     # Feeds only hand out their latest items, so "the period before" is only
     # meaningful once the app has been collecting for two full periods.
-    first_fetch = db.one("SELECT MIN(fetched) AS t FROM articles")["t"]
+    first_fetch = db.one("SELECT MIN(fetched) AS t FROM articles a JOIN feeds f ON f.id=a.feed_id WHERE f.enabled AND NOT a.starred AND a.note=''")["t"]
     comparable_from = (datetime.fromisoformat(first_fetch) + timedelta(days=2 * days)) if first_fetch else now
-    comparable = comparable_from <= now
+    comparable = bool(first_fetch) and comparable_from <= now
 
     day_keys = [(spark_start + timedelta(days=i)).isoformat() for i in range(spark_days)]
 
     def row(key: str, name: str, typ: str, c: int, p: int, extra: dict | None = None) -> dict:
         return {
+            "sources": sorted(src for k, src in cur_src if k == key),
             "id": key, "name": name, "type": typ, "count": c, "prev": p if comparable else None,
             "spiking": comparable and _is_spiking(c, p), "new": comparable and p == 0 and c >= 2,
             "spark": [spark[key].get(d, 0) for d in day_keys], **(extra or {}),
@@ -109,7 +120,7 @@ def trends(db: Database, index: EntityIndex, kev: set[str], days: int = 7, top: 
 
     groups: dict[str, list[dict]] = {t: [] for t in TYPE_LABELS}
     for eid, c in cur.most_common():
-        e = BY_ID[eid]
+        e = db.catalog.by_id[eid]
         if len(groups[e.type]) < top:
             groups[e.type].append(row(eid, e.name, e.type, c, prev.get(eid, 0), {"origin": e.origin}))
     top_cves = [c for c, _ in cve_cur.most_common(top)]
@@ -124,7 +135,7 @@ def trends(db: Database, index: EntityIndex, kev: set[str], days: int = 7, top: 
             label = product if vendor and product.lower().startswith(vendor.lower()) else " ".join(x for x in (vendor, product) if x)
             return {"label": label, "label_from": "kev", "kev_name": k["name"]}
         if cve_products.get(c):
-            return {"label": BY_ID[cve_products[c].most_common(1)[0][0]].name, "label_from": "news"}
+            return {"label": db.catalog.by_id[cve_products[c].most_common(1)[0][0]].name, "label_from": "news"}
         return {"label": "", "label_from": ""}
 
     cves = [row(c, c, "cve", cve_cur[c], cve_prev.get(c, 0), {"kev": c in kev, **cve_label(c)}) for c in top_cves]
@@ -133,15 +144,16 @@ def trends(db: Database, index: EntityIndex, kev: set[str], days: int = 7, top: 
         key=lambda r: (r["count"] - (r["prev"] or 0), r["count"]), reverse=True,
     )[:8]
     return {
+        "history_start": first_fetch, "collections": sorted(db.catalog.collections),
         "days": days, "spark_days": day_keys,
         "groups": [{"type": t, "label": TYPE_LABELS[t], "items": groups[t]} for t in TYPE_LABELS],
-        "cves": cves, "movers": movers, "articles": sum(1 for a in arts if datetime.fromisoformat(a["published"]) >= start),
+        "cves": cves, "movers": movers, "articles": article_count,
         "comparable": comparable, "comparable_from": comparable_from.date().isoformat(), "per_source_cap": PER_SOURCE_CAP,
     }
 
 
 def entity_page(db: Database, index: EntityIndex, eid: str, days: int = 30) -> dict | None:
-    e = BY_ID.get(eid)
+    e = db.catalog.by_id.get(eid)
     if not e:
         return None
     now = datetime.now(timezone.utc)
@@ -182,7 +194,7 @@ def entity_page(db: Database, index: EntityIndex, eid: str, days: int = 30) -> d
         "total": len(arts),
         "timeline": timeline,
         "articles": [{k: a[k] for k in ("id", "title", "link", "source", "category", "published")} | {"read": bool(a["read"]), "has_text": bool(a["content"])} for a in arts[:150]],
-        "co_mentions": [{"id": x, "name": BY_ID[x].name, "type": BY_ID[x].type, "count": n} for x, n in co.most_common(12)],
+        "co_mentions": [{"id": x, "name": db.catalog.by_id[x].name, "type": db.catalog.by_id[x].type, "count": n} for x, n in co.most_common(12)],
         "techniques": [{"id": t, "count": n} for t, n in techniques.most_common(40)],
         "iocs": {k: [v for v, _ in c.most_common(200)] for k, c in iocs.items()},
         "reports_scanned": scanned,

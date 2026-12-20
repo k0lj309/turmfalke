@@ -221,3 +221,196 @@ def test_alert_details_explain_the_hit(tmp_path):
 
     kv = by["kev:CVE-2025-1111"]
     assert kv["type"] == "kev" and kv["ransomware"] and kv["due"] == "2099-01-23" and kv["product"] == "FortiWeb"
+
+
+def _summary_article(db, feed, aid, title, summary, days=1):
+    with db.tx() as c:
+        c.execute("INSERT INTO articles(id, feed_id, title, link, summary, published, fetched) VALUES(?,?,?,?,?,?,?)",
+                  (aid, feed, title, f"https://news.example/{aid}", summary, iso(days=days), iso(days=days)))
+
+
+def test_query_builder(tmp_path):
+    db, feed = _db(tmp_path)
+    _summary_article(db, feed, "b1", "Akira hits a German supplier", "The group exploited CVE-2025-1111 in Cisco ASA.")
+    _summary_article(db, feed, "b2", "Qilin posts new victims", "No CVE named.")
+    _summary_article(db, feed, "b3", "Akira webinar recording", "Join our webinar about CVE-2025-1111 and Akira.")
+    _summary_article(db, feed, "b4", "Patch Tuesday", "Microsoft fixes CVE-2025-2222.")
+    with db.tx() as c:
+        c.execute("INSERT INTO kev(cve, vendor, product) VALUES('CVE-2025-1111','Cisco','ASA')")
+        lid = c.execute("INSERT INTO keyword_lists(name, terms) VALUES('Suppliers', '[\"german supplier\"]')").lastrowid
+    idx = EntityIndex()
+
+    def hits(rows, **extra):
+        spec = watches.clean_spec("builder", {"rows": rows, **extra})
+        m = watches.Matcher("builder", spec, idx.of)
+        return sorted(h["ref"] for h in watches.find(db, m, days=7))
+
+    ransomware_and_kev = [{"op": "any", "items": [{"t": "type", "type": "ransomware"}]},
+                          {"op": "any", "items": [{"t": "cve", "kev": True}]}]
+    assert hits(ransomware_and_kev) == ["b1", "b3"]                      # any ransomware group AND a KEV CVE
+    assert hits(ransomware_and_kev + [{"op": "not", "items": [{"t": "word", "q": "webinar"}]}]) == ["b1"]
+    assert hits([{"op": "any", "items": [{"t": "entity", "id": "akira"}, {"t": "entity", "id": "qilin"}]}]) == ["b1", "b2", "b3"]
+    assert hits([{"op": "any", "items": [{"t": "cve", "kev": False}]}], where="title") == []   # headline only
+    assert hits([{"op": "any", "items": [{"t": "list", "id": lid}]}]) == ["b1"]
+    assert hits([{"op": "any", "items": [{"t": "word", "q": "patch*"}]}]) == ["b4"]
+
+    with pytest.raises(ValueError):
+        watches.clean_spec("builder", {"rows": [{"op": "not", "items": [{"t": "word", "q": "webinar"}]}]})
+    with pytest.raises(ValueError):
+        watches.clean_spec("builder", {"rows": [{"op": "any", "items": [{"t": "entity", "id": "nope"}]}]})
+
+    app = create_app(tmp_path / "qb.db", background=False)
+    with TestClient(app) as c:
+        r = c.post("/api/watches/preview", json={"kind": "builder", "spec": {"rows": ransomware_and_kev}}, headers=W).json()
+        assert r["count"] == 0 and len(r["per_day"]) == r["days"]
+        w = c.post("/api/watches", json={"kind": "builder", "spec": {"rows": ransomware_and_kev, "where": "full"}}, headers=W).json()
+        assert w["kind"] == "builder" and w["spec"]["where"] == "full"
+
+
+@pytest.mark.parametrize("kind", ["query", "builder"])
+def test_body_exclusion_overrides_summary(kind):
+    rows = [{"items": [{"t": "word", "q": "patch"}]},
+            {"op": "not", "items": [{"t": "word", "q": "webinar"}]}]
+    spec = {"q": "patch -webinar", "fulltext": True} if kind == "query" else {"rows": rows, "where": "full"}
+    matcher = watches.Matcher(kind, watches.clean_spec(kind, spec), lambda _: frozenset())
+    article = dict(title="Patch", summary="", content="webinar", category="News")
+    assert matcher.article_hit(article) is None
+    assert matcher.article_hit(article | {"content": "details"}) == "summary"
+    assert matcher.article_hit(article | {"title": "", "content": "patch"}) == "full text"
+
+
+def test_builder_limits():
+    item = {"t": "word", "q": "example"}
+    for rows in ([{"items": [item]}] * 9, [{"items": [item] * 41}], [{"items": [item | {"q": "a" * 121}]}]):
+        with pytest.raises(ValueError):
+            watches.clean_spec("builder", {"rows": rows})
+
+
+def test_builder_marks():
+    spec = watches.clean_spec("builder", {"rows": [{"items": [
+        {"t": "type", "type": "ransomware"}, {"t": "cve", "kev": True}]}]})
+    extra = watches._context_marks("builder", spec, "", {"CVE-2025-1111"})
+    parts = watches._snippet("Akira CVE-2025-2222 CVE-2025-1111", [], extra=extra)
+    assert [p["t"] for p in parts if p["m"]] == ["Akira", "CVE-2025-1111"]
+
+
+@pytest.mark.parametrize("replace", [False, True])
+@pytest.mark.parametrize("grouped", [False, True])
+def test_watch_list_transfer(tmp_path, replace, grouped):
+    with TestClient(create_app(tmp_path / "source.db", background=False)) as src:
+        lid = src.post("/api/keywords", headers=W, json={"name": "Suppliers", "terms": ["Acme"]}).json()["id"]
+        watch = {"name": "Vendor", "kind": "builder", "enabled": False,
+                 "spec": {"rows": [{"items": [{"t": "list", "id": lid}]}]}}
+        if grouped:
+            watch["spec"] = {"groups": [[{"items": [{"t": "cve"}]}], watch["spec"]["rows"]]}
+        assert src.post("/api/watches", headers=W, json=watch).is_success
+        config = src.get("/api/admin/export").json()
+    with TestClient(create_app(tmp_path / "dest.db", background=False)) as dst:
+        for name in ("Other", "Suppliers"):
+            local = dst.post("/api/keywords", headers=W, json={"name": name}).json()["id"]
+        assert local != lid
+        config["replace_keyword_lists"] = replace
+        assert dst.post("/api/admin/import", headers=W, json=config).json()["added_watches"] == 1
+        saved = dst.get("/api/watches").json()["watches"][0]
+        assert next(watches.list_items(saved["spec"]))["id"] == local
+        assert dst.delete(f"/api/keywords/{local}", headers=W).status_code == 409
+        empty = {"app": "kestrel", "replace_keyword_lists": True, "keyword_lists": []}
+        assert dst.post("/api/admin/import", headers=W, json=empty).status_code == 409
+        next(watches.list_items(watch["spec"]))["id"] = 99999
+        for url in ("/api/watches", "/api/watches/preview"):
+            assert dst.post(url, headers=W, json=watch).status_code == 400
+
+
+def test_groups_and_budget(tmp_path):
+    db, feed = _db(tmp_path)
+    def row(q, op="any"):
+        return {"op": op, "items": [{"t": "word", "q": q}]}
+
+    spec = {"groups": [[row("alpha"), row("beta")], [row("gamma"), row("delta")]],
+            "rows": [row("webinar", "not")], "where": "full"}
+    matcher = watches.Matcher("builder", watches.clean_spec("builder", spec), EntityIndex().of)
+    article = dict(id="1", title="alpha", summary="delta", category="News", source="Test")
+    assert not matcher.article(article)
+    for word in ("beta", "gamma"):
+        assert matcher.article_hit(article | {"content": word}) == "full text"
+        assert not matcher.article(article | {"content": word + " webinar"})
+    scoped = watches.clean_spec("builder", spec | {"where": "title", "categories": ["News"]})
+    title = watches.Matcher("builder", scoped, EntityIndex().of)
+    assert not title.article(article | {"summary": "beta"})
+    assert title.article(article | {"title": "alpha beta"})
+    assert not title.article(article | {"title": "alpha beta", "category": "Other"})
+    for groups in ([[]], [[row("x")] * 8], [[row("x", "not")]]):
+        with pytest.raises(ValueError):
+            watches.clean_spec("builder", spec | {"groups": groups})
+    wid = watches.create(db, "Grouped", "builder", spec)
+    for i in range(63):
+        _summary_article(db, feed, str(i), "alpha beta", "", days=0)
+    with db.tx() as c:
+        c.execute("UPDATE articles SET content='webinar' WHERE id='0'")
+        c.execute("UPDATE articles SET content='' WHERE id='1'")
+    todo = watches.fulltext_candidates(db)
+    assert len(todo) == 60 and not {"0", "1"}.intersection(r["id"] for r in todo)
+    assert watches.run(db, EntityIndex().of) == 62
+    assert watches.backfill(db, wid, EntityIndex().of) == 0
+
+
+def test_catalog_lifecycle(tmp_path):
+    path = tmp_path / "catalog.db"
+    app = create_app(path, background=False)
+    with TestClient(app) as c:
+        db = app.state.db
+        feed = db.one("SELECT id FROM feeds WHERE enabled=1 AND category != 'Ransomware' LIMIT 1")["id"]
+        _summary_article(db, feed, "demo", "New report", "Frost Finch returns")
+        assert all(e["mentions"] == 0 for e in c.get("/api/catalog").json() if e["id"] == "apt28")
+        data = {"name": "Finch research", "type": "actor", "aliases": ["Frost Finch"],
+                "collections": ["Priority"], "tags": ["Test"]}
+        entity = c.post("/api/catalog", headers=W, json=data).json()
+        eid = entity["id"]
+        assert c.get(f"/api/entities/{eid}").json()["total"] == 1
+        assert c.post("/api/catalog", headers=W, json={"name": "Frost Finch"}).status_code == 400
+        watch = {"kind": "builder", "name": "Priority", "spec": {"rows": [
+            {"items": [{"t": "collection", "name": "Priority"}]}]}}
+        assert c.post("/api/watches", headers=W, json=watch).is_success
+        assert c.post("/api/catalog", headers=W, json={"id": eid, "collections": []}).status_code == 400
+        for enabled in (False, True):
+            assert c.post("/api/catalog", headers=W, json={"id": eid, "enabled": enabled}).is_success
+            hit = c.post("/api/watches/preview", headers=W, json=watch).json()
+            assert hit["count"] == int(enabled)
+        assert any(p["m"] and p["t"] == "Frost Finch" for p in hit["items"][0]["info"]["snippet"])
+        assert c.post("/api/catalog", headers=W, json={"id": "apt28", "name": "Custom APT28"}).is_success
+        assert c.post("/api/catalog", headers=W, json={"id": "apt28", "reset": True}).json()["name"] == "APT28"
+        config = c.get("/api/admin/export").json()
+    with TestClient(create_app(path, background=False)) as c:
+        assert c.post("/api/watches/preview", headers=W, json=watch).json()["count"] == 1
+    with TestClient(create_app(tmp_path / "other.db", background=False)) as c:
+        assert c.post("/api/watches", headers=W, json=watch).status_code == 400
+        invalid = config | {"watches": [{"kind": "invalid", "name": "bad"}]}
+        assert c.post("/api/admin/import", headers=W, json=invalid).status_code == 400
+        assert c.get(f"/api/entities/{eid}").status_code == 404
+        assert c.post("/api/admin/import", headers=W, json=config).json()["added_watches"] == 1
+        assert c.get(f"/api/entities/{eid}").json()["entity"]["name"] == data["name"]
+
+
+def test_catalog_organization(tmp_path):
+    with TestClient(create_app(tmp_path / "groups.db", background=False)) as c:
+        def organize(**payload):
+            return c.post("/api/catalog/organize", headers=W, json=payload)
+
+        assert organize(action="create", name="Focus").is_success
+        assert c.get("/api/catalog/collections").json() == ["Focus"]
+        ids = ["apt28", "akira"]
+        for field in ("tags", "collections"):
+            assert organize(action="add", name="Focus", field=field, ids=ids).is_success
+        watch = {"kind": "builder", "name": "Grouped", "spec": {"groups": [[
+            {"items": [{"t": "collection", "name": "Focus"}]}]]}}
+        assert c.post("/api/watches", headers=W, json=watch).is_success
+        assert organize(action="rename", old="Focus", name="Priority").is_success
+        assert organize(action="delete", name="Priority").status_code == 400
+        assert organize(action="remove", name="Priority", field="collections", ids=["akira"]).is_success
+        entries = {e["id"]: e for e in c.get("/api/catalog").json()}
+        assert entries["akira"]["tags"] == ["Focus"]
+        assert entries["akira"]["watches"] == []
+        assert entries["apt28"]["watches"] == ["Grouped"]
+        exported = c.get("/api/admin/export").json()
+        assert exported["collections"] == ["Priority"]
+        assert exported["watches"][0]["spec"]["groups"][0][0]["items"][0]["name"] == "Priority"

@@ -209,14 +209,13 @@ async def fetch_feed(db: Database, client: httpx.AsyncClient, feed, keep_days: i
             if not rows and b"<" not in resp.content[:200]:
                 status, error = "error", "not a feed"
             with db.tx() as c:
-                before = c.total_changes
                 # A unique (feed_id, link) index also ignores re-posts under a new GUID.
-                c.executemany(
+                inserted = c.executemany(
                     "INSERT OR IGNORE INTO articles(id, feed_id, title, link, summary, published, fetched) "
                     "VALUES(?,?,?,?,?,?,?)",
                     rows,
                 )
-                new = c.total_changes - before
+                new = inserted.rowcount
                 # Stored with a guessed date (first seen) but the feed now has a real one: use it.
                 c.executemany(
                     "UPDATE articles SET published = ? WHERE feed_id = ? AND link = ? AND published = fetched",

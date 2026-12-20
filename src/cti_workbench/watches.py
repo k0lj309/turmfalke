@@ -26,11 +26,15 @@ from typing import Any, Callable
 
 from fastapi import APIRouter, Body, HTTPException
 
-from . import entities
 from .db import Database
+from .catalog import DEFAULT
 from .matching import term_to_regex
 
-KINDS = ("query", "entity", "ransom", "kev")
+KINDS = ("builder", "query", "entity", "ransom", "kev")
+ENTITY_TYPES = ("actor", "malware", "ransomware", "product")
+WHERE = ("title", "summary", "full")
+MAX_ROWS, MAX_ITEMS = 8, 40
+_CVE = re.compile(r"\bCVE-\d{4}-\d{4,7}\b", re.I)
 NEW_ARTICLE_DAYS = 7   # a newly fetched article older than this (e.g. a new feed's history) is not news
 NEW_ENTRY_DAYS = 14    # same for leak-site posts and KEV additions
 PREVIEW_DAYS = 30
@@ -215,17 +219,21 @@ def _strs(v: Any, limit: int = 50) -> list[str]:
     return [str(x).strip()[:120] for x in (v or []) if str(x).strip()][:limit]
 
 
-def clean_spec(kind: str, spec: dict) -> dict:
+def clean_spec(kind: str, spec: dict, catalog=DEFAULT) -> dict:
     """Validate and normalise a watch definition; raises ValueError for the user."""
+    if not isinstance(spec, dict):
+        raise ValueError("Expected a watch definition")
     if kind not in KINDS:
         raise ValueError("Unknown kind of watch")
+    if kind == "builder":
+        return _clean_builder(spec, catalog)
     if kind == "query":
         q = str(spec.get("q") or "").strip()[:2000]
         parse(q)
         return {"q": q, "categories": _strs(spec.get("categories")), "fulltext": bool(spec.get("fulltext"))}
     if kind == "entity":
         eid = str(spec.get("entity") or "")
-        if eid not in entities.BY_ID:
+        if eid not in catalog.by_id:
             raise ValueError("Pick an actor, malware, ransomware group or product from the list")
         return {"entity": eid, "fulltext": bool(spec.get("fulltext"))}
     if kind == "ransom":
@@ -244,6 +252,103 @@ def clean_spec(kind: str, spec: dict) -> dict:
     return {"terms": terms}
 
 
+def _clean_item(it: Any, catalog=DEFAULT) -> dict | None:
+    if not isinstance(it, dict):
+        return None
+    t = it.get("t")
+    if t == "collection":
+        name = str(it.get("name", ""))
+        if name not in catalog.collections:
+            raise ValueError(f"Unknown collection {name}")
+        return {"t": t, "name": name}
+    if t == "entity":
+        eid = str(it.get("id") or "")
+        if eid not in catalog.by_id:
+            raise ValueError(f"Unknown name in the catalog: {eid}")
+        return {"t": "entity", "id": eid}
+    if t == "type":
+        typ = str(it.get("type") or "")
+        if typ not in ENTITY_TYPES:
+            raise ValueError("Unknown kind of name")
+        return {"t": "type", "type": typ}
+    if t == "cve":
+        return {"t": "cve", "kev": bool(it.get("kev"))}
+    if t == "word":
+        q = str(it.get("q") or "").strip()
+        if len(q) > 120:
+            raise ValueError("Use at most 120 characters per word or phrase")
+        if not q:
+            return None
+        if not term_to_regex(q):
+            raise ValueError(f"Can't search for “{q}”")
+        return {"t": "word", "q": q}
+    if t == "list":
+        try:
+            return {"t": "list", "id": int(it.get("id"))}
+        except (TypeError, ValueError):
+            raise ValueError("Unknown keyword list") from None
+    raise ValueError("Unknown building block")
+
+
+def builder_rows(spec):
+    yield from spec.get("rows", [])
+    for group in spec.get("groups", []):
+        if isinstance(group, list):
+            yield from group
+
+
+def _clean_builder(spec: dict, catalog=DEFAULT) -> dict:
+    categories = _strs(spec.get("categories"), limit=51)
+    if len(categories) > 50:
+        raise ValueError("Select at most 50 categories")
+    raw_rows = spec.get("rows", [])
+    if "groups" in spec:
+        groups = spec["groups"]
+        if not isinstance(groups, list) or not groups or not all(isinstance(g, list) for g in groups):
+            raise ValueError("Provide at least one group of conditions")
+        if not isinstance(raw_rows, list) or len(raw_rows) + sum(map(len, groups)) > MAX_ROWS:
+            raise ValueError(f"Use at most {MAX_ROWS} rows across all groups")
+        positive = [_clean_rows(g, catalog) for g in groups]
+        exclusions = _clean_rows(raw_rows, catalog)
+        if any(not g or any(r["op"] != "any" for r in g) for g in positive):
+            raise ValueError("Add a positive condition to each OR group")
+        if any(r["op"] != "not" for r in exclusions):
+            raise ValueError("Only global exclusions belong outside groups")
+        where = spec.get("where", "summary")
+        if where not in WHERE:
+            raise ValueError("Invalid search scope")
+        return {"groups": positive, "rows": exclusions, "where": where, "categories": categories}
+    rows = _clean_rows(raw_rows, catalog)
+    if not any(r["op"] == "any" for r in rows):
+        raise ValueError("Add at least one condition a story must meet (not only exclusions)")
+    where = spec.get("where") if spec.get("where") in WHERE else "summary"
+    return {"rows": rows, "where": where, "categories": categories}
+
+
+def _clean_rows(raw_rows, catalog=DEFAULT):
+    rows = []
+    if not isinstance(raw_rows, list) or len(raw_rows) > MAX_ROWS:
+        raise ValueError(f"Expected a list of at most {MAX_ROWS} rows")
+    for r in raw_rows:
+        if not isinstance(r, dict) or r.get("op", "any") not in ("any", "not"):
+            raise ValueError("Invalid condition")
+        items, seen = [], set()
+        raw_items = r.get("items", [])
+        if not isinstance(raw_items, list) or len(raw_items) > MAX_ITEMS:
+            raise ValueError(f"Expected a list of at most {MAX_ITEMS} items")
+        for it in raw_items:
+            c = _clean_item(it, catalog)
+            if not c:
+                raise ValueError("Invalid building block")
+            key = json.dumps(c, sort_keys=True)
+            if key not in seen:
+                seen.add(key)
+                items.append(c)
+        if items:
+            rows.append({"op": "not" if r.get("op") == "not" else "any", "items": items})
+    return rows
+
+
 # --- matching ---------------------------------------------------------------------
 
 
@@ -254,15 +359,87 @@ class Matcher:
         self.kind, self.spec, self.index = kind, spec, entity_index
         self.query = parse(spec["q"]) if kind == "query" else None
         self.cats = {c.lower() for c in spec.get("categories", [])}
-        ent = entities.BY_ID.get(spec.get("entity", ""))
+        self.catalog = DEFAULT
+        ent = self.catalog.by_id.get(spec.get("entity", ""))
         self.rl_groups = {g.lower() for g in ent.rl_groups} if ent else set()
         self.victim_q = re.compile(term_to_regex(spec["q"]) or re.escape(spec["q"]), re.I) if spec.get("q") and kind == "ransom" else None
         self.kev_terms = [(t.upper(), re.compile(term_to_regex(t) or re.escape(t), re.I)) for t in spec.get("terms", [])]
-        self.fulltext = bool(spec.get("fulltext")) and kind in ("query", "entity")
+        self.fulltext = (bool(spec.get("fulltext")) and kind in ("query", "entity")) or (kind == "builder" and spec.get("where") == "full")
+        self.kev_set: set[str] = set()
+        self.lists: dict[int, re.Pattern] = {}
+        self.words: dict[str, re.Pattern] = {}
+        if kind == "builder":
+            for r in builder_rows(spec):
+                for it in r["items"]:
+                    if it["t"] == "word":
+                        self.words[it["q"]] = re.compile(term_to_regex(it["q"]), re.I)
+
+    def prepare(self, db: Database) -> "Matcher":
+        """Builder watches also need the KEV catalog and the keyword lists."""
+        self.catalog = db.catalog
+        ent = self.catalog.by_id.get(self.spec.get("entity"))
+        if ent:
+            self.rl_groups = {g.lower() for g in ent.rl_groups} if self.catalog.records[ent.id]["enabled"] else set()
+        if self.kind == "builder":
+            items = [it for r in builder_rows(self.spec) for it in r["items"]]
+            if any(it["t"] == "cve" and it["kev"] for it in items):
+                self.kev_set = {r["cve"] for r in db.query("SELECT cve FROM kev")}
+            ids = {it["id"] for it in items if it["t"] == "list"}
+            for row in db.query(f"SELECT id, terms FROM keyword_lists WHERE id IN ({','.join('?' * len(ids))})", tuple(ids)) if ids else []:
+                rxs = [x for x in (term_to_regex(t) for t in json.loads(row["terms"] or "[]")) if x]
+                if rxs:
+                    self.lists[row["id"]] = re.compile("|".join(rxs), re.I)
+        return self
+
+    def _item(self, it: dict, text: str, ents: frozenset[str] | set[str], cves: set[str]) -> bool:
+        t = it["t"]
+        if t == "collection":
+            return bool(ents & self.catalog.collections.get(it["name"], set()))
+        if t == "entity":
+            return it["id"] in ents
+        if t == "type":
+            return any(self.catalog.by_id[e].type == it["type"] for e in ents if e in self.catalog.by_id)
+        if t == "cve":
+            return bool(cves & self.kev_set) if it["kev"] else bool(cves)
+        if t == "word":
+            return bool(self.words[it["q"]].search(text))
+        if t == "list":
+            rx = self.lists.get(it["id"])
+            return bool(rx and rx.search(text))
+        return False
+
+    def _rows(self, text: str, ents, cves: set[str]) -> bool:
+        def hit(row):
+            return any(self._item(it, text, ents, cves) for it in row["items"])
+
+        if not all(hit(r) == (r["op"] == "any") for r in self.spec["rows"]):
+            return False
+        return "groups" not in self.spec or any(all(map(hit, group)) for group in self.spec["groups"])
+
+    def _builder_hit(self, a: dict) -> str | None:
+        s = self.spec
+        if s["categories"] and a["category"].lower() not in {c.lower() for c in s["categories"]}:
+            return None
+        if s["where"] == "title":
+            text = a["title"]
+            ents = self.catalog.matcher.find(text, a.get("source", ""))
+        else:
+            text = f"{a['title']}\n{a['summary']}"
+            ents = self.index(a)
+        summary_hit = self._rows(text, ents, set(map(str.upper, _CVE.findall(text))))
+        body = self._body(a)
+        if body:
+            text += f"\n{body}"
+            ents = set(ents) | self.catalog.matcher.find(body, a.get("source", ""))
+            if not self._rows(text, ents, set(map(str.upper, _CVE.findall(text)))):
+                return None
+            if not summary_hit:
+                return "full text"
+        return "summary" if summary_hit else None
 
     @property
     def uses_articles(self) -> bool:
-        return self.kind in ("query", "entity")
+        return self.kind in ("builder", "query", "entity")
 
     @property
     def uses_victims(self) -> bool:
@@ -273,19 +450,24 @@ class Matcher:
 
     def article_hit(self, a: dict) -> str | None:
         """'summary' when the headline or summary matches, 'full text' when only the story's text does."""
+        if self.kind == "builder":
+            return self._builder_hit(a)
         if self.kind == "query":
             if self.cats and a["category"].lower() not in self.cats:
                 return None
-            if self.query.match(a["title"], f"{a['title']}\n{a['summary']}"):
-                return "summary"
+            text = f"{a['title']}\n{a['summary']}"
             body = self._body(a)
-            return "full text" if body and self.query.match(a["title"], f"{a['title']}\n{a['summary']}\n{body}") else None
+            if body and not self.query.match(a["title"], f"{text}\n{body}"):
+                return None
+            if self.query.match(a["title"], text):
+                return "summary"
+            return "full text" if body else None
         if self.kind != "entity":
             return None
         if self.spec["entity"] in self.index(a):
             return "summary"
         body = self._body(a)
-        return "full text" if body and self.spec["entity"] in entities.MATCHER.find(body, a.get("source", "")) else None
+        return "full text" if body and self.spec["entity"] in self.catalog.matcher.find(body, a.get("source", "")) else None
 
     def _body(self, a: dict) -> str:
         return (a.get("content") or "")[:FULLTEXT_CHARS] if self.fulltext else ""
@@ -335,12 +517,16 @@ def find(db: Database, m: Matcher, *, seen_since: str | None = None, days: int =
     otherwise everything published in the last `days` (the Test preview)."""
     now = _now()
     hits: list[dict] = []
+    m.prepare(db)
     if m.uses_articles:
+        sql = _ARTICLES if m.fulltext else _ARTICLES.replace("a.content,", "a.content IS NOT NULL AND a.content != '' AS cached,")
         if seen_since:
-            rows = db.query(_ARTICLES + "a.fetched >= ? AND a.published >= ?", (seen_since, _iso(now - timedelta(days=NEW_ARTICLE_DAYS))))
+            rows = db.query(sql + "a.fetched >= ? AND a.published >= ?", (seen_since, _iso(now - timedelta(days=NEW_ARTICLE_DAYS))))
         else:
-            rows = db.query(_ARTICLES + "a.published >= ?", (_iso(now - timedelta(days=days)),))
+            rows = db.query(sql + "a.published >= ?", (_iso(now - timedelta(days=days)),))
+        m.coverage = {"cached": 0, "feed_only": 0}
         for a in map(dict, rows):
+            m.coverage["cached" if a.get("content") or a.get("cached") else "feed_only"] += 1
             how = m.article_hit(a)
             if how:
                 hits.append(_article_alert(a, how))
@@ -373,12 +559,11 @@ def run(db: Database, entity_index: Callable[[dict], frozenset[str]]) -> int:
             continue  # a broken watch must not stop the others
         hits = find(db, m, seen_since=w["checked"])
         with db.tx() as c:
-            before = c.total_changes
-            c.executemany(
+            inserted = c.executemany(
                 "INSERT OR IGNORE INTO alerts(watch_id, ref, title, link, source, detail, happened, created) VALUES(?,?,?,?,?,?,?,?)",
                 [(w["id"], h["ref"], h["title"], h["link"], h["source"], h["detail"], h["happened"], started) for h in hits],
             )
-            new += c.total_changes - before
+            new += inserted.rowcount
             c.execute("UPDATE watches SET checked = ? WHERE id = ?", (started, w["id"]))
     with db.tx() as c:
         c.execute("DELETE FROM alerts WHERE read = 1 AND created < ?", (_iso(_now() - timedelta(days=KEEP_READ_DAYS)),))
@@ -398,118 +583,20 @@ def backfill(db: Database, wid: int, entity_index: Callable[[dict], frozenset[st
     hits = find(db, m, days=max(1, min(days, PREVIEW_DAYS)))
     now = _iso(_now())
     with db.tx() as c:
-        before = c.total_changes
-        c.executemany(
+        inserted = c.executemany(
             "INSERT OR IGNORE INTO alerts(watch_id, ref, title, link, source, detail, happened, created) VALUES(?,?,?,?,?,?,?,?)",
             [(wid, h["ref"], h["title"], h["link"], h["source"], h["detail"], h["happened"], now) for h in hits])
-        return c.total_changes - before
-
-
-# --- details for the inbox ------------------------------------------------------------
-
-SNIPPET = 220
-_URLS = re.compile(r"\bhttps?://\S+|\bwww\.\S+", re.I)
-_CVE = re.compile(r"\bCVE-\d{4}-\d{4,7}\b", re.I)
-_TAGS = re.compile(r"<[^>]+>")
-
-
-def _highlighters(kind: str, spec: dict) -> list[re.Pattern]:
-    """What made the watch fire, as regexes to mark in the text."""
-    if kind == "query":
-        try:
-            return [t.rx for t in _walk(parse(spec["q"]), False) if t]
-        except (QueryError, KeyError):
-            return []
-    if kind == "entity":
-        e = entities.BY_ID.get(spec.get("entity", ""))
-        return [re.compile(rx, re.I) for rx in (term_to_regex(t) for t in (e.terms if e else [])) if rx]
-    return []
-
-
-def _snippet(text: str, rxs: list[re.Pattern], size: int = SNIPPET) -> list[dict]:
-    """About `size` characters around the first hit, as [{"t": text, "m": is_hit}] (no HTML)."""
-    text = re.sub(r"\s+", " ", _URLS.sub(" ", _TAGS.sub(" ", text or ""))).strip()
-    if not text:
-        return []
-    hits = sorted({(m.start(), m.end()) for rx in rxs for m in rx.finditer(text) if m.end() > m.start()})
-    start = 0
-    if hits and hits[0][0] > 60:  # start shortly before the hit, so it is visible even on a phone
-        start = text.rfind(" ", 0, hits[0][0] - 50) + 1
-    end = min(len(text), start + size)
-    if end < len(text):
-        end = text.rfind(" ", start, end) if text.rfind(" ", start, end) > start else end
-    out, pos = [], start
-    if start > 0:
-        out.append({"t": "…", "m": False})
-    for a, b in hits:
-        if a < pos or b > end:
-            continue
-        if a > pos:
-            out.append({"t": text[pos:a], "m": False})
-        out.append({"t": text[a:b], "m": True})
-        pos = b
-    if pos < end:
-        out.append({"t": text[pos:end], "m": False})
-    if end < len(text):
-        out.append({"t": " …", "m": False})
-    return out
-
-
-def details(db: Database, alerts: list[dict], entity_index: Callable[[dict], frozenset[str]]) -> None:
-    """Add `info` to each alert: why it fired and the facts that matter, so the inbox can be
-    read without opening every item. Read-only; computed when the inbox is shown."""
-    specs = {w["id"]: (w["kind"], json.loads(w["spec"])) for w in db.query("SELECT id, kind, spec FROM watches")}
-    marks: dict[int, list[re.Pattern]] = {}
-    kev = {r["cve"] for r in db.query("SELECT cve FROM kev")}
-    group_entity = {g.lower(): e for e in entities.ENTITIES for g in e.rl_groups}
-    for a in alerts:
-        kind, spec = specs.get(a["watch_id"], ("", {}))
-        ref = a["ref"]
-        info: dict[str, Any] = {}
-        if ref.startswith("rv:"):
-            v = db.one("SELECT * FROM ransom_victims WHERE id = ?", (ref[3:],))
-            if v:
-                e = group_entity.get(v["grp"].lower())
-                info = {"type": "victim", "victim": v["victim"], "domain": v["domain"], "country": v["country"], "sector": v["sector"],
-                        "group": v["grp"], "group_entity": e.id if e else None, "group_name": e.name if e else v["grp"],
-                        "discovered": v["discovered"], "snippet": _snippet(v["description"], [])}
-        elif ref.startswith("kev:"):
-            k = db.one("SELECT * FROM kev WHERE cve = ?", (ref[4:],))
-            if k:
-                ep = db.one("SELECT score, percentile FROM epss WHERE cve = ?", (k["cve"],))
-                info = {"type": "kev", "cve": k["cve"], "vendor": k["vendor"], "product": k["product"], "name": k["name"],
-                        "added": k["date_added"], "due": k["due_date"], "ransomware": (k["ransomware"] or "").lower() == "known",
-                        "epss": dict(ep) if ep else None}
-        else:
-            art = db.one("SELECT a.id, a.title, a.summary, a.content, f.name AS source FROM articles a JOIN feeds f ON f.id = a.feed_id WHERE a.id = ?", (ref,))
-            if art:
-                art = dict(art)
-                if a["watch_id"] not in marks:
-                    marks[a["watch_id"]] = _highlighters(kind, spec)
-                rxs = marks[a["watch_id"]]
-                in_full = "full text" in (a.get("detail") or "")
-                text = art["summary"]
-                if in_full and art["content"] and not any(rx.search(f"{art['title']} {art['summary']}") for rx in rxs):
-                    text = art["content"][:FULLTEXT_CHARS]
-                own = spec.get("entity") if kind == "entity" else None
-                names = [entities.BY_ID[i] for i in entity_index(art) if i != own and i in entities.BY_ID]
-                names.sort(key=lambda e: (["actor", "ransomware", "malware", "product"].index(e.type) if e.type in ("actor", "ransomware", "malware", "product") else 9, e.name))
-                cves = sorted({c.upper() for c in _CVE.findall(f"{art['title']} {art['summary']} {text if in_full else ''}")})
-                info = {"type": "article", "snippet": _snippet(text, rxs), "from_full_text": in_full,
-                        "title_marks": [s for s in _snippet(art["title"], rxs, 1000)] if rxs else [],
-                        "names": [{"id": e.id, "name": e.name, "type": e.type} for e in names[:6]],
-                        "cves": [{"id": c, "kev": c in kev} for c in cves[:5]]}
-        a["info"] = info
+        return inserted.rowcount
 
 
 def fulltext_candidates(db: Database) -> list[dict]:
     """New articles whose page should be read before the watches run: only when a watch asks for
     full text, only stories it could still alert on, each page once."""
     want = []
-    for w in db.query("SELECT kind, spec, checked FROM watches WHERE enabled = 1 AND kind IN ('query', 'entity')"):
+    for w in db.query("SELECT kind, spec, checked FROM watches WHERE enabled = 1 AND kind IN ('builder', 'query', 'entity')"):
         spec = json.loads(w["spec"])
-        if spec.get("fulltext"):
-            want.append((w["checked"], {c.lower() for c in spec.get("categories", [])} if w["kind"] == "query" else set()))
+        if spec.get("fulltext") or spec.get("where") == "full":
+            want.append((w["checked"], {c.lower() for c in spec.get("categories", [])} if w["kind"] in ("query", "builder") else set()))
     if not want:
         return []
     since = min(c for c, _ in want)
@@ -529,7 +616,7 @@ def unread(db: Database) -> int:
 def new_since(db: Database, since: str) -> list[dict]:
     rows = db.query(
         "SELECT a.id, a.title, a.source, w.name AS watch FROM alerts a JOIN watches w ON w.id = a.watch_id "
-        "WHERE a.created > ? AND a.read = 0 AND w.enabled = 1 ORDER BY a.id DESC LIMIT 20", (since,))
+        "WHERE a.created > ? AND a.read = 0 AND w.enabled = 1 AND NOT a.suppressed ORDER BY a.id DESC", (since,))
     return [dict(r) for r in rows]
 
 
@@ -538,12 +625,37 @@ def export(db: Database) -> list[dict]:
             for r in db.query("SELECT * FROM watches ORDER BY id")]
 
 
+def list_items(spec):
+    for row in builder_rows(spec):
+        for item in row["items"]:
+            if item["t"] == "list":
+                yield item
+
+
+def protect_lists(c, ids):
+    for watch in c.execute("SELECT name, spec FROM watches WHERE kind='builder'"):
+        if any(it["id"] in ids for it in list_items(json.loads(watch["spec"]))):
+            raise HTTPException(409, f'Keyword list is used by watch “{watch["name"]}”')
+
+
+def validate_lists(c, spec):
+    ids = {it["id"] for it in list_items(spec)}
+    if ids and ids.difference(r["id"] for r in c.execute("SELECT id FROM keyword_lists")):
+        raise ValueError("Unknown keyword list")
+
+
 def create(db: Database, name: str, kind: str, spec: dict, enabled: bool = True) -> int:
-    spec = clean_spec(kind, spec)
-    now = _iso(_now())
+    spec = clean_spec(kind, spec, db.catalog)
     with db.tx() as c:
-        return c.execute("INSERT INTO watches(name, kind, spec, enabled, created, checked) VALUES(?,?,?,?,?,?)",
-                         (name.strip()[:120] or kind, kind, json.dumps(spec), int(enabled), now, now)).lastrowid
+        return insert_watch(c, name, kind, spec, enabled)
+
+
+def insert_watch(c, name, kind, spec, enabled):
+    """Insert a cleaned spec within the caller's transaction."""
+    now = _iso(_now())
+    validate_lists(c, spec)
+    return c.execute("INSERT INTO watches(name, kind, spec, enabled, created, checked) VALUES(?,?,?,?,?,?)",
+                     (name.strip()[:120] or kind, kind, json.dumps(spec), int(enabled), now, now)).lastrowid
 
 
 # --- API ----------------------------------------------------------------------------
@@ -553,9 +665,9 @@ def router(db: Database, entity_index: Callable[[dict], frozenset[str]]) -> APIR
     r = APIRouter()
 
     def _row(w) -> dict:
-        n = db.one("SELECT COUNT(*) AS total, COALESCE(SUM(read = 0), 0) AS unread FROM alerts WHERE watch_id = ?", (w["id"],))
+        n = w if "total" in w.keys() else db.one("SELECT COUNT(*) AS total, COALESCE(SUM(read = 0), 0) AS unread FROM alerts WHERE watch_id = ?", (w["id"],))
         return {"id": w["id"], "name": w["name"], "kind": w["kind"], "spec": json.loads(w["spec"]), "enabled": bool(w["enabled"]),
-                "created": w["created"], "checked": w["checked"], "total": n["total"], "unread": n["unread"]}
+                "created": w["created"], "checked": w["checked"], "muted_until": w["muted_until"], "last_match": w["last_match"], "total": n["total"], "unread": n["unread"]}
 
     def _get(wid: int):
         w = db.one("SELECT * FROM watches WHERE id = ?", (wid,))
@@ -568,7 +680,7 @@ def router(db: Database, entity_index: Callable[[dict], frozenset[str]]) -> APIR
 
     @r.get("/api/watches")
     def list_watches():
-        return {"watches": [_row(w) for w in db.query("SELECT * FROM watches ORDER BY name COLLATE NOCASE")], "unread": unread(db)}
+        return {"watches": [_row(w) for w in db.query("SELECT w.*, COUNT(a.id) AS total, COALESCE(SUM(a.read=0),0) AS unread FROM watches w LEFT JOIN alerts a ON w.id=a.watch_id GROUP BY w.id ORDER BY w.name COLLATE NOCASE")], "unread": unread(db)}
 
     @r.post("/api/watches")
     def add_watch(body: dict = Body(...)):
@@ -581,10 +693,17 @@ def router(db: Database, entity_index: Callable[[dict], frozenset[str]]) -> APIR
     @r.patch("/api/watches/{wid}")
     def edit_watch(wid: int, body: dict = Body(...)):
         w = _get(wid)
+        spec = {}
         sets, params = [], []
         if "name" in body:
             sets.append("name = ?")
             params.append(str(body["name"]).strip()[:120] or w["name"])
+        if "mute_hours" in body:
+            hours = body["mute_hours"]
+            if hours not in (0, 24, 168):
+                raise HTTPException(400, "Choose 24 hours or seven days")
+            sets.append("muted_until = ?")
+            params.append(_iso(_now() + timedelta(hours=hours)) if hours else None)
         if "enabled" in body:
             sets.append("enabled = ?")
             params.append(int(bool(body["enabled"])))
@@ -594,13 +713,17 @@ def router(db: Database, entity_index: Callable[[dict], frozenset[str]]) -> APIR
         if "spec" in body or "kind" in body:
             try:
                 kind = str(body.get("kind") or w["kind"])
-                spec = clean_spec(kind, body.get("spec") or json.loads(w["spec"]))
+                spec = clean_spec(kind, body.get("spec") or json.loads(w["spec"]), db.catalog)
             except ValueError as exc:
                 raise _bad(exc) from None
             sets += ["kind = ?", "spec = ?"]
             params += [kind, json.dumps(spec)]
         if sets:
             with db.tx() as c:
+                try:
+                    validate_lists(c, spec)
+                except ValueError as exc:
+                    raise _bad(exc) from None
                 c.execute(f"UPDATE watches SET {', '.join(sets)} WHERE id = ?", (*params, wid))
         return _row(_get(wid))
 
@@ -625,38 +748,41 @@ def router(db: Database, entity_index: Callable[[dict], frozenset[str]]) -> APIR
     def preview(body: dict = Body(...)):
         try:
             kind = str(body.get("kind"))
-            m = Matcher(kind, clean_spec(kind, body.get("spec") or {}), entity_index)
+            m = Matcher(kind, clean_spec(kind, body.get("spec") or {}, db.catalog), entity_index)
+            with db.tx() as c:
+                validate_lists(c, m.spec)
         except ValueError as exc:
             raise _bad(exc) from None
         hits = find(db, m)
-        return {"days": PREVIEW_DAYS, "count": len(hits), "items": hits[:25]}
+        today = _now().date()
+        per_day = [0] * PREVIEW_DAYS
+        for x in hits:
+            try:
+                d = (today - datetime.fromisoformat(x["happened"].replace("Z", "+00:00")).date()).days
+            except ValueError:
+                continue
+            if 0 <= d < PREVIEW_DAYS:
+                per_day[PREVIEW_DAYS - 1 - d] += 1
+        details(db, hits_info := [dict(x, watch_id=0, ref=x["ref"]) for x in hits[:25]], entity_index, spec_for={0: (kind, m.spec)})
+        return {"coverage": getattr(m, "coverage", None), "days": PREVIEW_DAYS, "count": len(hits), "items": hits_info, "per_day": per_day,
+                "sources": len({x["source"] for x in hits})}
 
-    @r.get("/api/alerts")
-    def list_alerts(watch: int | None = None, unread_only: bool = False, limit: int = 200):
-        where, params = ["w.enabled = 1"], []
-        if watch:
-            where, params = ["a.watch_id = ?"], [watch]
-        if unread_only:
-            where.append("a.read = 0")
-        rows = db.query(
-            "SELECT a.*, w.name AS watch, w.kind, (SELECT 1 FROM articles x WHERE x.id = a.ref) AS article "
-            f"FROM alerts a JOIN watches w ON w.id = a.watch_id WHERE {' AND '.join(where)} "
-            "ORDER BY a.created DESC, a.happened DESC LIMIT ?", (*params, max(1, min(limit, 1000))))
-        items = [dict(x) | {"read": bool(x["read"]), "article": bool(x["article"])} for x in rows]
-        details(db, items, entity_index)
-        return {"items": items, "unread": unread(db)}
-
-    @r.post("/api/alerts/read")
-    def mark_read(body: dict = Body(...)):
-        read = int(bool(body.get("read", True)))
-        with db.tx() as c:
-            if body.get("ids"):
-                ids = [int(i) for i in body["ids"]][:1000]
-                c.execute(f"UPDATE alerts SET read = ? WHERE id IN ({','.join('?' * len(ids))})", (read, *ids))
-            elif body.get("watch"):
-                c.execute("UPDATE alerts SET read = ? WHERE watch_id = ?", (read, int(body["watch"])))
-            elif body.get("all"):
-                c.execute("UPDATE alerts SET read = ?", (read,))
-        return {"unread": unread(db)}
-
+    from .inbox import register
+    register(r, db, entity_index)
     return r
+
+
+# Keep existing public helpers available to callers.
+def details(*args, **kwargs):
+    from .explanations import details as explain
+    return explain(*args, **kwargs)
+
+
+def _context_marks(*args, **kwargs):
+    from .explanations import _context_marks as marks
+    return marks(*args, **kwargs)
+
+
+def _snippet(*args, **kwargs):
+    from .explanations import _snippet as snippet
+    return snippet(*args, **kwargs)

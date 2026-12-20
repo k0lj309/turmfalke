@@ -312,7 +312,10 @@ class EntityMatcher:
         self.pattern = re.compile("|".join(alts), re.IGNORECASE)
 
     def find(self, text: str, source: str = "") -> set[str]:
-        found: set[str] = set()
+        return {eid for eid, _ in self.matches(text, source)}
+
+    def matches(self, text: str, source: str = ""):
+        """Yield accepted catalog IDs with their original text matches."""
         src = source.lower()
         for m in self.pattern.finditer(text):
             key = _norm(m.group(0))
@@ -330,8 +333,7 @@ class EntityMatcher:
             e = self.entities[eid]
             if e.skip_sources and any(s.lower() in src for s in e.skip_sources):
                 continue
-            found.add(eid)
-        return found
+            yield eid, m
 
 
 ENTITIES = build()

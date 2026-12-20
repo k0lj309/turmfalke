@@ -1,0 +1,247 @@
+import json
+import socket
+import os
+import threading
+import time
+
+import pytest
+import uvicorn
+from playwright.sync_api import expect, sync_playwright
+
+from cti_workbench.main import create_app
+
+
+@pytest.fixture
+def page(tmp_path):
+    with socket.socket() as sock, sync_playwright() as pw:
+        sock.bind(("127.0.0.1", 0))
+        server = uvicorn.Server(uvicorn.Config(create_app(tmp_path / "test.db", background=False), log_level="error"))
+        thread = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
+        thread.start()
+        try:
+            for _ in range(100):
+                if server.started:
+                    break
+                time.sleep(.05)
+            assert server.started
+            browser = getattr(pw, os.getenv("KESTREL_BROWSER","chromium")).launch()
+            tab = browser.new_page(base_url=f"http://127.0.0.1:{sock.getsockname()[1]}")
+            tab.set_default_timeout(4000)
+            tab.on("pageerror", lambda e: print(e))
+            yield tab
+            browser.close()
+        finally:
+            server.should_exit = True
+            thread.join(5)
+
+
+@pytest.mark.parametrize("width", [390, 1280])
+def test_editor(page, width):
+    page.set_viewport_size({"width": width, "height": 844})
+    page.goto("/")
+    page.locator('[data-tab="watches"]').first.click()
+
+    def button(name):
+        return page.get_by_role("button", name=name, exact=True)
+
+    def word(value):
+        field = page.locator(".qb-input").last
+        field.fill(value)
+        field.press("Enter")
+
+    button("+ New watch").click()
+    word("alpha")
+    button("OR condition").click()
+    word("beta")
+    button("AND condition").click()
+    word("delta")
+    button("OR group").click()
+    word("gamma")
+    button("Exclude").click()
+    word("webinar")
+    expect(page.locator(".qb-stat")).to_be_visible()
+    assert page.locator(".w-editor").evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+    button("Create watch").click()
+    button("Edit").click()
+    expect(page.locator(".qb-chip")).to_have_count(5)
+    button("Remove group").last.click()
+    page.locator(".qb-del").first.click()
+    for _ in range(6):
+        button("AND condition").click()
+    expect(button("OR group")).to_be_disabled()
+    button("Text search").click()
+    expect(page.locator(".qb-stat")).to_have_count(0)
+
+
+def test_import(page):
+    page.on("dialog", lambda dialog: dialog.accept())
+    page.goto("/")
+    for app, message in [("bad", "Import failed"), ("kestrel", "Imported")]:
+        page.locator("#import-file").set_input_files({
+            "name": "config.json", "mimeType": "application/json", "buffer": json.dumps({"app": app}).encode()
+        })
+        expect(page.locator("#import-result")).to_contain_text(message)
+
+
+def test_delayed_preview(page):
+    pending = []
+    page.route("**/api/watches/preview", lambda route: pending.append(route))
+    page.goto("/")
+    page.locator('[data-tab="watches"]').first.click()
+    page.get_by_text("+ New watch", exact=True).click()
+    for index, word in enumerate(("alpha", "beta", "gamma")):
+        with page.expect_request("**/api/watches/preview"):
+            field = page.locator(".qb-input")
+            field.fill(word)
+            field.press("Enter")
+        for _ in range(100):
+            if len(pending) > index:
+                break
+            page.wait_for_timeout(10)
+        if word == "beta":
+            pending[1].fulfill(json={"count": 2, "days": 30, "per_day": [2], "sources": 1, "items": []})
+            expect(page.locator(".qb-stat")).to_contain_text("2 stories")
+            pending[0].fulfill(json={"count": 9, "days": 30, "per_day": [9], "sources": 1, "items": []})
+            page.wait_for_load_state("networkidle")
+            expect(page.locator(".qb-stat")).to_contain_text("2 stories")
+    page.get_by_role("button", name="Text search", exact=True).click()
+    pending[2].fulfill(json={"count": 7, "days": 30, "per_day": [7], "sources": 1, "items": []})
+    page.wait_for_load_state("networkidle")
+    expect(page.locator(".qb-stat")).to_have_count(0)
+
+
+@pytest.mark.parametrize("width", [390, 1280])
+def test_catalog(page, width):
+    page.set_viewport_size({"width": width, "height": 844})
+    page.goto("/")
+    page.locator('[data-tab="catalog"]').click()
+    row = page.locator(".cat-item").first
+    expect(row).to_have_css("display", "grid")
+    expect(page.locator("#tab-catalog")).to_have_css("overflow-y", "auto")
+    if width > 700:
+        assert row.bounding_box()["x"] > 20
+    page.get_by_text("+ Add entity", exact=True).click()
+    page.locator(".catalog-form input").first.fill("Test group")
+    page.locator(".catalog-form textarea").nth(0).fill("Alias123")
+    page.locator(".catalog-form textarea").nth(2).fill("Priority")
+    page.get_by_text("Save entity", exact=True).click()
+    page.get_by_placeholder("Search names or aliases").fill("Alias123")
+    expect(page.locator(".cat-item")).to_have_count(1)
+    expect(page.locator(".cat-item")).to_contain_text("Test group")
+    assert page.locator("#tab-catalog").evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+    page.locator('[data-tab="watches"]').click()
+    page.get_by_text("+ New watch", exact=True).click()
+    page.locator(".qb-input").click()
+    page.get_by_text("Collection · Priority", exact=True).click()
+    expect(page.locator(".qb-stat")).to_be_visible()
+
+
+def test_catalog_actions(page):
+    page.goto("/")
+    page.locator('[data-tab="catalog"]').click()
+    def click(name):
+        page.get_by_role("button", name=name, exact=True).click()
+
+    page.get_by_label("Select APT28", exact=True).check()
+    page.get_by_label("Select Akira", exact=True).check()
+    click("+ Collection")
+    page.get_by_placeholder("Collection name").fill("Focus")
+    click("Apply")
+    page.locator(".cat-choice").filter(has_text="Focus").click()
+    expect(page.locator(".cat-item")).to_have_count(2)
+    click("Rename")
+    page.get_by_placeholder("Collection name").fill("Important")
+    click("Apply")
+    expect(page.locator(".cat-main h2")).to_have_text("Important")
+    click("APT28")
+    click("Edit")
+    click("Preview matches")
+    expect(page.locator(".catalog-form")).to_contain_text("matches in 30 days")
+    page.keyboard.press("Escape")
+    page.keyboard.press("Escape")
+    page.get_by_label("Select all filtered entities").check()
+    click("Watch selected")
+    expect(page.locator(".qb-chip")).to_have_count(2)
+
+
+def test_notes_and_layout(page, tmp_path):
+    import sqlite3
+    from datetime import datetime, timezone
+
+    now = datetime.now(timezone.utc).isoformat()
+    with sqlite3.connect(tmp_path / "test.db") as db:
+        for i in ("one", "two"):
+            db.execute("INSERT INTO articles(id,title,link,published,fetched,feed_id) SELECT ?,?,?,?, ?,id FROM feeds WHERE enabled LIMIT 1",
+                       (i, i, "https://example.org/"+i, now, now))
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.goto("/")
+    rows = page.locator("li.art")
+    expect(rows).to_have_count(2)
+    note = page.locator("textarea.note")
+    rows.first.click()
+    note.fill("first draft")
+    rows.last.click()
+    note.fill("second draft")
+    expect(page.get_by_text("Saved",exact=True)).to_be_visible()
+    page.reload()
+    rows.first.click()
+    expect(note).to_have_value("first draft")
+    rows.last.click()
+    expect(note).to_have_value("second draft")
+    page.route("**/api/articles/*", lambda route: route.abort())
+    note.fill("recover me")
+    retry = page.get_by_role("button", name="Retry",exact=True)
+    expect(retry).to_be_visible()
+    page.unroute("**/api/articles/*")
+    retry.click()
+    expect(page.get_by_text("Saved",exact=True)).to_be_visible()
+    page.reload()
+    rows.last.click()
+    expect(note).to_have_value("recover me")
+    for width in (390,1280):
+        page.set_viewport_size({"width":width,"height":844})
+        for theme in ("light","dark"):
+            page.evaluate("theme=>document.documentElement.dataset.theme=theme",theme)
+            for tab, selector in (("trends","#tr-mentions .trend-bar"),("watches",".w-head"),("catalog",".cat-item"),("news",".toolbar")):
+                page.locator(f'[data-tab="{tab}"]').click()
+                expect(page.locator(selector).first).to_be_visible()
+                assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.locator('[data-tab="settings"]').click()
+    page.locator('button[data-sec="data"]').click()
+    expect(page.locator("#stats")).to_contain_text("Feed health")
+    assert not errors
+
+
+def test_inbox_and_catalog_undo(page, tmp_path):
+    import sqlite3
+
+    with sqlite3.connect(tmp_path / "test.db") as db:
+        db.execute("""INSERT INTO watches(name,kind,spec,created,checked)
+            VALUES('Victims','ransom','{"groups":["qilin"]}','2026-01-01','2026-01-01')""")
+        db.executemany("INSERT INTO alerts(watch_id,ref,title,happened,created) VALUES(1,?,?,'2026-01-01','2026-01-01')",
+                       [(str(i),f"Alert {i}") for i in range(203)])
+    page.goto("/")
+    page.locator('[data-tab="watches"]').click()
+    def click(label):
+        page.get_by_role("button", name=label, exact=True).click()
+
+    page.locator(".w-list li").last.click()
+    expect(page.locator("#w-inbox h1")).to_have_text("Victims")
+    for count in (100,200):
+        expect(page.locator(".w-alerts > li")).to_have_count(count)
+        click("Load more")
+    expect(page.locator(".w-alerts > li")).to_have_count(203)
+    click("Mute 24h")
+    click("Unmute")
+    click("Duplicate watch")
+    expect(page.get_by_placeholder("akira, qilin")).to_have_value("qilin")
+    click("Create watch")
+    expect(page.locator(".w-list li")).to_have_count(3)
+    page.locator('[data-tab="catalog"]').click()
+    page.get_by_label("Select APT28",exact=True).check()
+    click("+ Tag")
+    page.get_by_placeholder("Tag name").fill("Temporary")
+    click("Apply")
+    click("Undo")
+    expect(page.get_by_label("Filter by tag")).to_be_hidden()
