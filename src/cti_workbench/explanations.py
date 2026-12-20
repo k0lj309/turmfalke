@@ -6,7 +6,7 @@ from typing import Any, Callable
 from .db import Database
 from .catalog import DEFAULT
 from .matching import term_to_regex
-from .watches import Matcher, _CVE, FULLTEXT_CHARS, builder_rows, parse, _walk, QueryError, Term
+from .watches import victim_terms, victim_regex, Matcher, _CVE, FULLTEXT_CHARS, builder_rows, parse, _walk, QueryError, Term
 
 
 # --- details for the inbox ------------------------------------------------------------
@@ -142,8 +142,8 @@ def details(db: Database, alerts: list[dict], entity_index: Callable[[dict], fro
                 conditions = [v[field] for key, field in (("groups","grp"), ("sectors","sector"), ("countries","country")) if spec.get(key)]
                 if kind == "entity":
                     conditions.append(v["grp"])
-                if spec.get("q"):
-                    conditions.append(spec["q"])
+                hay = f"{v['victim']} {v['domain']}"
+                conditions += [t for t in victim_terms(spec.get("q")) if victim_regex(t).search(hay)]
                 info = {"type": "victim", "conditions": conditions, "location": "Leak site", "victim": v["victim"], "domain": v["domain"], "country": v["country"], "sector": v["sector"],
                         "group": v["grp"], "group_entity": e.id if e else None, "group_name": e.name if e else v["grp"],
                         "discovered": v["discovered"], "snippet": _snippet(v["description"], [])}

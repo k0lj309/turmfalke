@@ -118,7 +118,7 @@ With the **bell** in the top right turned on, you also get a **desktop notificat
 | **Query builder** | a story meets every required row and matches no exclusion | (Akira OR Qilin) AND a KEV CVE, excluding webinars |
 | **Text search** | a new article matches the search | `(Fortinet OR FortiGate) AND (zero-day OR "actively exploited") -webinar` |
 | **Actor / malware** | a new article names it or one of its aliases; for ransomware groups also new victims on their leak site | APT28, Akira, ClickFix, Fortinet |
-| **Ransomware victims** | a new victim matches country, group or name | DE, AT, CH · Akira |
+| **Ransomware victims** | a new victim matches country, group or one of your names or domains | DE, AT, CH · Akira · `Acme, example.de` |
 | **CISA KEV** | CISA adds a matching CVE, vendor or product to the KEV catalog | `Fortinet`, `Citrix NetScaler`, `CVE-2026-12345` |
 
 ### Building a watch

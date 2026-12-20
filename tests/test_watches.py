@@ -414,3 +414,21 @@ def test_catalog_organization(tmp_path):
         exported = c.get("/api/admin/export").json()
         assert exported["collections"] == ["Priority"]
         assert exported["watches"][0]["spec"]["groups"][0][0]["items"][0]["name"] == "Priority"
+
+
+def test_ransom_watch_takes_several_names_or_domains(tmp_path):
+    db = Database(tmp_path / "names.db")
+    spec = watches.clean_spec("ransom", {"q": "Acme\nexample.de, Globex Logistics,  acme"})
+    assert spec["q"] == "Acme, example.de, Globex Logistics"
+    m = watches.Matcher("ransom", spec, lambda a: frozenset())
+    hit = lambda victim, domain="": m.victim({"country": "DE", "grp": "akira", "sector": "", "victim": victim, "domain": domain})  # noqa: E731
+    assert hit("ACME GmbH") and hit("Some Firm", "shop.example.de") and hit("Globex Logistics Inc")
+    assert not hit("Acmeco Ltd") and not hit("Globex") and not hit("Initech")
+    with db.tx() as c:
+        c.execute("INSERT INTO ransom_victims(id, victim, grp, country, discovered, domain, url, description) "
+                  "VALUES('v','Shop GmbH','akira','DE',?,'shop.example.de','','')", (iso(days=1),))
+    wid = watches.create(db, "Suppliers", "ransom", spec)
+    watches.backfill(db, wid, lambda a: frozenset())
+    alerts = [dict(r) for r in db.query("SELECT * FROM alerts")]
+    watches.details(db, alerts, lambda a: frozenset())
+    assert alerts[0]["info"]["conditions"] == ["example.de"]

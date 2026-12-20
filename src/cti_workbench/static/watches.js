@@ -345,8 +345,9 @@ export function initWatches({ openArticle, openLookup, openEntity, categories, s
         fields.replaceChildren(
           field("Countries", "Two-letter codes, comma-separated", mk("countries", "DE, AT, CH", (s.countries || settings()?.ransom_countries || []).join(", "))),
           field("Groups", "Empty = all groups", mk("groups", "akira, qilin", (s.groups || []).join(", "))),
-          field("Victim name or domain contains", "e.g. a supplier or customer", mk("q", "acme", s.q)),
+          field("Victim names or domains", "One per line or comma-separated: your company, suppliers, customers or their domains. Any of them alerts.", inputs.q = h("textarea", { class: "input", rows: 4, placeholder: "Acme\nexample.de\nGlobex Logistics" })),
         );
+        inputs.q.value = list(s.q || "").join("\n");
       } else {
         inputs.terms = h("textarea", { class: "input mono", rows: 4, placeholder: "Fortinet\nIvanti\nCitrix NetScaler\nCVE-2026-12345" });
         inputs.terms.value = (s.terms || []).join("\n");
@@ -363,7 +364,7 @@ export function initWatches({ openArticle, openLookup, openEntity, categories, s
         const e = ents.find((x) => x.name.toLowerCase() === v || x.aliases.some((a) => a.toLowerCase() === v));
         return { entity: e?.id || "", fulltext: inputs.fulltext.checked };
       }
-      if (kind === "ransom") return { countries: list(inputs.countries.value), groups: list(inputs.groups.value), q: inputs.q.value.trim() };
+      if (kind === "ransom") return { countries: list(inputs.countries.value), groups: list(inputs.groups.value), q: list(inputs.q.value).join(", ") };
       return { terms: list(inputs.terms.value) };
     }
     function autoName(sp) {

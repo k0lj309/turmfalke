@@ -4,7 +4,8 @@ Kinds and their spec (JSON):
   query   {"q": "...", "categories": [...]}       boolean search over new articles
   entity  {"entity": "<entity id>"}              articles naming an actor/malware/product
                                                   (+ leak-site victims for a ransomware group)
-  ransom  {"countries": [...], "sectors": [...], "groups": [...], "q": "..."}
+  ransom  {"countries": [...], "sectors": [...], "groups": [...], "q": "acme, example.de"}
+          q: victim names or domains, comma-separated; any one of them matches
                                                   new ransomware leak-site victims
   kev     {"terms": [...]}                        CVEs, vendors or products added to CISA KEV
 
@@ -241,7 +242,7 @@ def clean_spec(kind: str, spec: dict, catalog=DEFAULT) -> dict:
             "countries": sorted({c.upper()[:2] for c in _strs(spec.get("countries")) if len(c) >= 2}),
             "sectors": _strs(spec.get("sectors")),
             "groups": [g.lower() for g in _strs(spec.get("groups"))],
-            "q": str(spec.get("q") or "").strip()[:200],
+            "q": ", ".join(victim_terms(spec.get("q"))),
         }
         if not any(out.values()):
             raise ValueError("Set at least one country, group or victim name: otherwise every victim would alert")
@@ -352,6 +353,21 @@ def _clean_rows(raw_rows, catalog=DEFAULT):
 # --- matching ---------------------------------------------------------------------
 
 
+def victim_terms(q) -> list[str]:
+    """The names or domains of a ransomware watch: comma- or line-separated, up to 100."""
+    terms = q if isinstance(q, list) else re.split(r"[,\n]", str(q or ""))
+    seen: dict[str, str] = {}
+    for t in (str(t).strip()[:120] for t in terms):
+        if t and t.lower() not in seen:
+            seen[t.lower()] = t
+    return list(seen.values())[:100]
+
+
+def victim_regex(q) -> re.Pattern | None:
+    rxs = [term_to_regex(t) or re.escape(t) for t in victim_terms(q)]
+    return re.compile("|".join(f"(?:{r})" for r in rxs), re.I) if rxs else None
+
+
 class Matcher:
     """One watch, compiled. entity_index(article) -> set of entity ids (cached by the caller)."""
 
@@ -362,7 +378,7 @@ class Matcher:
         self.catalog = DEFAULT
         ent = self.catalog.by_id.get(spec.get("entity", ""))
         self.rl_groups = {g.lower() for g in ent.rl_groups} if ent else set()
-        self.victim_q = re.compile(term_to_regex(spec["q"]) or re.escape(spec["q"]), re.I) if spec.get("q") and kind == "ransom" else None
+        self.victim_q = victim_regex(spec.get("q")) if kind == "ransom" else None
         self.kev_terms = [(t.upper(), re.compile(term_to_regex(t) or re.escape(t), re.I)) for t in spec.get("terms", [])]
         self.fulltext = (bool(spec.get("fulltext")) and kind in ("query", "entity")) or (kind == "builder" and spec.get("where") == "full")
         self.kev_set: set[str] = set()
