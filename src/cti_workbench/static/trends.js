@@ -102,7 +102,7 @@ export function initTrends(deps) {
     if (!box.childElementCount) box.append(h("div", { class: "empty-state" }, "Loading…"));
     const d = await api(`/api/trends?days=${st.days}&collection=${encodeURIComponent(st.collection || "")}`);
     const period = h("div", { class: "seg" }, ...[[7, "7 days"], [14, "14 days"], [30, "30 days"], [90, "90 days"]].map(([v, t]) =>
-      h("button", { class: st.days === v ? "active" : "", onclick: () => { st.days = v; save(); loadMentions(); } }, t)));
+      h("button", { class: st.days === v ? "active" : "", onclick: () => { st.days = v; save(); loadMentions(); if (st.entity) openEntity(st.entity, true); } }, t)));
     const view = h("div", { class: "seg", title: "Lists per type, or one heatmap of the most named" }, ...[["lists", "Lists"], ["heatmap", "Heatmap"]].map(([v, t]) =>
       h("button", { class: st.view === v ? "active" : "", onclick: () => { st.view = v; save(); loadMentions(); } }, t)));
     const row = (r, onclick) => h("li", { class: "trow", onclick },
@@ -182,7 +182,7 @@ export function initTrends(deps) {
     if (!keepScroll) panel.replaceChildren(h("div", { class: "empty-state" }, "Loading…"));
     if (history.state?.entity !== id) history.pushState({ ...history.state, entity: id }, "");
     try {
-      const page = await api(`/api/entities/${encodeURIComponent(id)}?days=30`);
+      const page = await api(`/api/entities/${encodeURIComponent(id)}?days=${Math.max(30, st.days || 30)}`);
       if (st.entity === id) renderEntity(page);
     }
     catch (e) { panel.replaceChildren(h("div", { class: "empty-state" }, `Failed: ${e.message}`)); }
@@ -223,7 +223,7 @@ export function initTrends(deps) {
     const collectBtn = h("button", { class: "btn small primary", onclick: async () => {
       collectBtn.disabled = true; collectBtn.textContent = "Reading reports…";
       try {
-        const r = await api(`/api/entities/${encodeURIComponent(e.id)}/collect`, { method: "POST" });
+        const r = await api(`/api/entities/${encodeURIComponent(e.id)}/collect?days=${Math.max(30, st.days || 30)}`, { method: "POST" });
         toast(`Read ${r.collected} report${r.collected === 1 ? "" : "s"}` + (r.collect_failed ? ` · ${r.collect_failed} couldn't be loaded` : ""));
         if (st.entity === e.id) renderEntity(r);
       } catch (err) { toast(err.message); collectBtn.disabled = false; }

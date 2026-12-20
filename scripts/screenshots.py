@@ -80,30 +80,62 @@ def settle(page, ms=900):
     page.wait_for_timeout(ms)
 
 
+LOOKUP_SAMPLE = """Phishing kit hosted on login-micros0ft[.]com, payload from hxxps://cdn-update[.]net/a.zip
+C2 185.220.101[.]4:443, SHA256 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08
+Exploits CVE-2024-3400 (T1190)"""
+
+
 def tour(browser, rec: Recorder):
     page = browser.new_context(viewport={"width": 1440, "height": 860}, color_scheme="dark").new_page()
     page.goto(BASE)
     settle(page, 1500)
-    rec.frame(page, 1.8)
-    for _ in range(3):
+    rec.frame(page, 2.0)
+    for _ in range(3):  # walk the priority list
         page.keyboard.press("j")
         page.wait_for_timeout(500)
-        rec.frame(page, 0.9)
+        rec.frame(page, 1.0)
     page.screenshot(path=str(OUT / "news.png"))
+    page.locator("#views").get_by_text("CISA KEV").click()  # only stories with exploited CVEs
+    settle(page)
+    page.keyboard.press("j")
+    page.wait_for_timeout(600)
+    rec.frame(page, 2.2)
+
+    page.keyboard.press("l")  # indicator lookup with defanged values
+    lookup = page.locator(".lookup textarea")
+    lookup.fill(LOOKUP_SAMPLE)
+    rec.frame(page, 1.2)
+    page.get_by_role("button", name="Look up", exact=True).click()
+    settle(page, 500)
+    rec.frame(page, 2.6)
+    page.keyboard.press("Escape")
 
     page.click('[data-tab="trends"]')
     settle(page, 1500)
     page.screenshot(path=str(OUT / "trends.png"))
     rec.frame(page, 2.4)
-    page.get_by_role("button", name="Heatmap").first.click()
-    settle(page)
-    rec.frame(page, 2.2)
-    page.get_by_role("button", name="Heatmap").first.click()
+    page.locator(".tlist li").first.click()  # actor profile
+    settle(page, 1200)
+    rec.frame(page, 2.6)
+    page.get_by_role("button", name="Back").first.click()
+    page.wait_for_timeout(400)
+    page.get_by_role("button", name="Ransomware victims").first.click()
+    settle(page, 1200)
+    rec.frame(page, 2.4)
 
     page.click('[data-tab="watches"]')
     settle(page, 1200)
     page.screenshot(path=str(OUT / "watches-inbox.png"))
-    rec.frame(page, 2.4)
+    rec.frame(page, 2.6)
+    page.get_by_text("Watch templates").click()
+    page.get_by_role("button", name="VPN zero-days").click()
+    settle(page)
+    rec.frame(page, 1.8)
+    page.get_by_role("button", name="Test on the last 30 days").click()
+    settle(page, 1500)
+    page.screenshot(path=str(OUT / "watch-editor.png"))
+    rec.frame(page, 2.6)
+    page.keyboard.press("Escape")
 
     page.click("#btn-settings")
     page.click('#admin-nav [data-sec="catalog"]')
@@ -117,24 +149,22 @@ def tour(browser, rec: Recorder):
         if i % 2 or i == 8:
             rec.frame(page, 0.25)
     settle(page, 600)
-    rec.frame(page, 2.0)
+    rec.frame(page, 2.2)
 
-    page.click("#btn-settings")
+    page.click('#admin-nav [data-sec="keywords"]')
     settle(page)
-    rec.frame(page, 1.8)
+    rec.frame(page, 2.2)
     page.click('#admin-nav [data-sec="feeds"]')
     settle(page)
     page.screenshot(path=str(OUT / "settings.png"))
     rec.frame(page, 2.4)
 
-    page.click('[data-tab="watches"]')
+    page.click('[data-tab="news"]')  # and the light theme
     settle(page)
-    page.get_by_text("Watch templates").click()
-    page.get_by_role("button", name="VPN zero-days").click()
-    settle(page)
-    page.get_by_role("button", name="Test on the last 30 days").click()
-    settle(page, 1500)
-    page.screenshot(path=str(OUT / "watch-editor.png"))
+    page.keyboard.press("t")
+    page.keyboard.press("j")
+    page.wait_for_timeout(700)
+    rec.frame(page, 2.4)
 
 
 def phone(browser):
