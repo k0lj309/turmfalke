@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="src/cti_workbench/static/logo.svg" width="112" height="112" alt="Turmfalke logo: an italic T whose crossbar is a falcon wing">
+  <img src="src/cti_workbench/static/logo.svg" width="112" height="112" alt="Turmfalke logo: a T whose crossbar ends in a falcon wing">
 </p>
 
 <h1 align="center">Turmfalke</h1>
