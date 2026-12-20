@@ -16,7 +16,7 @@ DEFAULTS: dict[str, Any] = {
     "retention_days": 60,
     "curl_fallback": True,        # feeds / KEV only: retry a 403 with curl (never for article pages)
     # reading
-    "start_view": "all",          # all | high | matched | kev | starred
+    "start_view": "all",          # all | high | matched | kev | saved
     "start_days": "3",            # 1 | 3 | 7 | 30
     "start_sort": "priority",     # priority | newest
     "start_unread": False,
@@ -77,7 +77,7 @@ VALIDATORS = {
     "refresh_minutes": lambda v: _clamp(v, 5, 720),
     "retention_days": lambda v: _clamp(v, 7, 730),
     "curl_fallback": bool,
-    "start_view": lambda v: _choice(v, ["all", "high", "matched", "kev", "starred"]),
+    "start_view": lambda v: _choice("saved" if v == "starred" else v, ["all", "high", "matched", "kev", "saved"]),
     "start_days": lambda v: _choice(str(v), ["1", "3", "7", "30"]),
     "start_sort": lambda v: _choice(v, ["priority", "newest"]),
     "start_unread": bool,
@@ -101,7 +101,10 @@ VALIDATORS = {
 def get_settings(db: Database) -> dict[str, Any]:
     raw = db.get_meta("settings")
     stored = json.loads(raw) if raw else {}
-    return {k: stored.get(k, d) for k, d in DEFAULTS.items()}
+    out = {k: stored.get(k, d) for k, d in DEFAULTS.items()}
+    if out["start_view"] == "starred":  # "Starred" and "My notes" became one "Saved" view
+        out["start_view"] = "saved"
+    return out
 
 
 def merged_settings(db: Database, patch: dict[str, Any]) -> dict[str, Any]:

@@ -56,7 +56,7 @@ def test_history_and_marks(client):
     with db.tx() as c:
         c.execute("""INSERT INTO articles(id,feed_id,title,link,summary,published,fetched,starred,note)
             SELECT 'x',id,'alpha beta','link','story','2001-01-01','2001-01-01',1,'note' FROM feeds LIMIT 1""")
-    for query in ("list=notes","starred=true"):
+    for query in ("list=saved","starred=true"):
         assert client.get("/api/articles?days=0&"+query).json()["items"][0]["note"] == "note"
     def row(q):
         return {"items":[{"t":"word","q":q}]}

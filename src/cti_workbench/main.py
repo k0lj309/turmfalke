@@ -257,17 +257,15 @@ def create_app(
         q: str | None,
         unread: bool,
         starred: bool,
-        since_fetched: str | None = None, event_range=None, aid=None, notes=False,
+        since_fetched: str | None = None, event_range=None, aid=None, saved=False,
     ) -> list[dict]:
         cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
         where = ["a.published >= ?", "f.enabled = 1"]
         params: list[Any] = [cutoff]
         if not days:
             where, params = ["f.enabled = 1"], []
-        if aid or (not days and starred):
-            where, params = ["1"], []
-        if notes and not days:
-            where, params = ["a.note != ''"], []
+        if aid or (not days and (starred or saved)):
+            where, params = ["1"], []  # saved articles are kept past retention and from turned-off feeds
         if aid:
             where.append("a.id=?")
             params.append(aid)
@@ -284,6 +282,8 @@ def create_app(
             where.append("a.read = 0")
         if starred:
             where.append("a.starred = 1")
+        if saved:
+            where.append("(a.starred = 1 OR a.note != '')")
         if since_fetched:
             where.append("a.fetched > ?")
             params.append(since_fetched)
@@ -338,12 +338,11 @@ def create_app(
     ):
         days = max(0, min(days, 60))
         lists = _keyword_lists(db)
-        items = _load_articles(days, feed, category, q, unread, starred, aid=aid, notes=list=="notes")
+        items = _load_articles(days, feed, category, q, unread, starred, aid=aid, saved=list == "saved")
         excluded = set(exclude.split(","))
         items = [i for i in items if str(i["feed_id"]) not in excluded]
         _annotate(items, lists)
 
-        day_ago = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()
         counts: dict[str, int] = {}
 
         def bump(key: str, it: dict) -> None:
@@ -351,31 +350,24 @@ def create_app(
             if not it["read"]:
                 counts[f"u:{key}"] = counts.get(f"u:{key}", 0) + 1
 
-        for key in ["all", "matched", "kev", "high", "starred", "today", "unmatched"] + [str(kl.id) for kl in lists]:
+        for key in ["all", "matched", "kev", "high", "saved"] + [str(kl.id) for kl in lists]:
             counts[key] = counts[f"u:{key}"] = 0
         for it in items:
-            if it["note"]:
-                bump("notes", it)
             bump("all", it)
-            bump("matched" if (it["matches"] or it["kev"]) else "unmatched", it)
+            if it["matches"] or it["kev"]:
+                bump("matched", it)
             if it["kev"]:
                 bump("kev", it)
             if it["tier"] == 3:
                 bump("high", it)
-            if it["starred"]:
-                bump("starred", it)
-            if it["published"] >= day_ago:
-                bump("today", it)
+            if it["starred"] or it["note"]:
+                bump("saved", it)
             for m in it["matches"]:
                 bump(str(m["list_id"]), it)
         counts["unread"] = counts["u:all"]
 
-        if list == "notes":
-            items = [i for i in items if i["note"]]
-        elif list == "matched":
+        if list == "matched":
             items = [i for i in items if i["matches"] or i["kev"]]
-        elif list == "unmatched":
-            items = [i for i in items if not i["matches"] and not i["kev"]]
         elif list == "kev":
             items = [i for i in items if i["kev"]]
         elif list == "high":
@@ -389,14 +381,14 @@ def create_app(
         else:
             items.sort(key=lambda i: (i["score"], i["published"]), reverse=True)
 
-        if group and list != "notes" and not starred:
+        if group and list != "saved" and not starred:
             c = cfg()
             items = group_duplicates(items, c["group_window_hours"], c["group_threshold"])
         else:
             for it in items:
                 it["dupes"] = []
         total = len(items)
-        return {"items": items if not days and (starred or list == "notes") else items[: max(1, min(limit, 2000))], "total": total, "counts": counts}
+        return {"items": items if not days and (starred or list == "saved") else items[: max(1, min(limit, 2000))], "total": total, "counts": counts}
 
     @app.patch("/api/articles/{aid}")
     def update_article(aid: str, body: dict = Body(...)):

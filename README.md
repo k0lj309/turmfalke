@@ -289,7 +289,7 @@ A typical morning:
 1. In the News tab, pick **Keyword matches**, sort by **Priority**, turn on **Unread only**.
 2. Go through the articles with `j`/`k`. Opened articles count as read.
 3. On a report, press `e`: pull the indicators from the full text and check them via the lookup links.
-4. Press `s` to star what matters and add a note.
+4. Press `s` to star what matters and add a note. Starred articles and articles with a note are under **Saved**.
 5. **Digest** produces Markdown with the day's matches, ready to paste into Teams, Slack or an email.
 6. **Shift+A** marks the rest as read.
 7. Work through the inbox in the Watches tab.
