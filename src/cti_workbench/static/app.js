@@ -95,7 +95,9 @@ const VIEWS = [
   ["high", "High priority", "alert"],
   ["matched", "Keyword matches", "tag"],
   ["kev", "CISA KEV", "shield"],
-  ["saved", "Saved", "star"],
+  ["notes", "My notes", "pencil"],
+  ["starred", "Starred", "star"],
+  ["unmatched", "No match", "circle-dashed"],
 ];
 
 function countEl(key) {
@@ -137,6 +139,26 @@ function renderSidebar() {
   );
   sel.value = state.feed;
   $("#tab-unread").textContent = state.counts.unread || "";
+  renderKpis();
+}
+
+function renderKpis() {
+  const c = state.counts;
+  const kpi = (cls, label, value, sub, active, onclick, dot) =>
+    h("button", { class: `kpi ${cls}${active ? " active" : ""}`, onclick },
+      h("div", { class: "k-label" }, dot ? h("span", { class: "k-dot", style: `background:${dot}` }) : null, label),
+      h("div", { class: "k-val" }, value ?? 0),
+      h("div", { class: "k-sub" }, sub));
+  $("#kpis").replaceChildren(
+    kpi("", "Unread", c["u:all"], `of ${c.all ?? 0} in ${DAY_LABEL[state.days] || state.days + " days"}`,
+      state.view === "all" && state.unread, () => { state.view = "all"; setUnread(true); }),
+    kpi("hot", "High priority", c["u:high"], `unread · ${c.high ?? 0} total`,
+      state.view === "high", () => setView("high"), "#e0772f"),
+    kpi("crit", "KEV CVEs", c.kev, `stories · ${c["u:kev"] ?? 0} unread`,
+      state.view === "kev", () => setView("kev"), "#e5484d"),
+    kpi("", "Last 24h", c.today, "new stories",
+      state.days === "1", () => { setSeg("days", "1"); }),
+  );
 }
 
 function setView(v) { state.view = v; refreshList(); }
@@ -174,6 +196,7 @@ async function loadArticles({ keepSelection = true } = {}) {
   const selId = keepSelection && state.items[state.sel]?.id;
   const p = new URLSearchParams({ days: state.days, sort: state.sort, group: state.group, unread: state.unread, limit: 2000 });
   if (state.view.startsWith("list:")) p.set("list", state.view.slice(5));
+  else if (state.view === "starred") p.set("starred", "true");
   else p.set("list", state.view);
   if (state.category) p.set("category", state.category);
   if (state.feed) p.set("feed", state.feed);
@@ -848,7 +871,7 @@ function renderGeneral() {
   );
   $("#f-start").replaceChildren(
     fSelect("start_view", "Start view", "What the News tab shows when you open the app.",
-      [["all", "All articles"], ["high", "High priority"], ["matched", "Keyword matches"], ["kev", "CISA KEV"], ["saved", "Saved (starred or with a note)"]]),
+      [["all", "All articles"], ["high", "High priority"], ["matched", "Keyword matches"], ["kev", "CISA KEV"], ["starred", "Starred"]]),
     fSeg("start_days", "Time window", null, [["1", "24h"], ["3", "3d"], ["7", "7d"], ["30", "30d"]]),
     fSeg("start_sort", "Sort by", null, [["priority", "Priority"], ["newest", "Newest"]]),
     fToggle("start_unread", "Unread only", "Start with only unread stories in the list."),

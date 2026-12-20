@@ -53,10 +53,6 @@ def test_writes_need_header_and_localhost(client):
     assert client.patch(f"/api/articles/{aid}", json={"starred": True}).status_code == 403
     assert client.patch(f"/api/articles/{aid}", json={"starred": True}, headers=W).status_code == 200
     assert client.get("/api/articles?starred=true").json()["items"][0]["starred"] is True
-    other = next(i["id"] for i in client.get("/api/articles").json()["items"] if i["id"] != aid)
-    assert client.patch(f"/api/articles/{other}", json={"note": "check later"}, headers=W).status_code == 200
-    saved = client.get("/api/articles?list=saved").json()
-    assert {i["id"] for i in saved["items"]} == {aid, other} and saved["counts"]["saved"] == 2
     assert client.get("/api/status", headers={"Host": "evil.example"}).status_code == 400
 
 
