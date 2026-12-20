@@ -92,7 +92,7 @@ def create_app(
                         async with fetcher.client() as client:
                             result["ransomware_new"] = await ransomware.refresh(db, client)
                     except Exception:
-                        log.exception("ransomware.live refresh failed")
+                        log.exception("ransomware.live refresh failed")  # refresh() records its own download errors
                     if backup.due(db):
                         try:
                             await asyncio.to_thread(backup.make_backup, db, export_config(db))
@@ -672,6 +672,7 @@ def create_app(
             "watch_unread": watches.unread(db),
             "watch_alerts": [],
             "feed_problems": [{"name": p["name"], "label": p["label"]} for p in health.attention(db)],
+            "sources": list(health.sources(db).values()),
         }
         end = int(db.get_meta("event_seq") or 0)
         out["cursor"] = end
@@ -819,8 +820,8 @@ def create_app(
         return page
 
     @app.get("/api/ransomware")
-    def ransomware_summary(days: int = 90, countries: str = "", sector: str = "", group: str = ""):
-        data = ransomware.summary(db, max(7, min(days, 365)), [c for c in countries.split(",") if c], sector, group)
+    def ransomware_summary(days: int = 90, countries: str = "", group: str = ""):
+        data = ransomware.summary(db, max(7, min(days, 365)), [c for c in countries.split(",") if c], group)
         mapping = {g.lower(): e.id for e in db.catalog.active for g in e.rl_groups}
         for g in data["top_groups"]:
             g["entity"] = mapping.get(g["group"].lower())

@@ -16,6 +16,7 @@ from urllib.parse import urlparse
 import feedparser
 import httpx
 
+from . import health
 from .db import Database
 from .ioc import html_to_text
 
@@ -281,8 +282,11 @@ async def refresh_kev(db: Database, client: httpx.AsyncClient, max_age_hours: in
         resp = await _get(client, KEV_URL, curl=curl)
         resp.raise_for_status()
         data = resp.json()
+        if not data.get("vulnerabilities"):
+            raise ValueError("the catalog lists no vulnerabilities")
     except Exception as exc:
         log.warning("KEV download failed: %s", exc)
+        health.source_failed(db, "kev", health.describe(exc))
         return
     rows = [
         (
@@ -309,6 +313,7 @@ async def refresh_kev(db: Database, client: httpx.AsyncClient, max_age_hours: in
         )
     db.set_meta("kev_fetched", now_iso())
     db.set_meta("kev_count", str(len(rows)))
+    health.source_ok(db, "kev")
 
 
 async def epss_for(db: Database, cves: list[str]) -> dict[str, dict]:

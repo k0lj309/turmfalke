@@ -63,7 +63,7 @@ function barChart(values, labels, { w = 640, hgt = 120, highlightLast = false } 
 export function initTrends(deps) {
   const { openArticle, searchNews, renderIocs, getSettings, saveSetting, watch } = deps;
   const local = JSON.parse(localStorage.getItem("ctiwb-trends") || "{}");
-  const st = { mode: local.mode || "mentions", view: local.view || "lists", days: local.days || 7, rDays: local.rDays || 90, allCountries: local.allCountries ?? false, sector: "", group: "", entity: null };
+  const st = { mode: local.mode || "mentions", view: local.view || "lists", days: local.days || 7, rDays: local.rDays || 90, allCountries: local.allCountries ?? false, group: "", entity: null };
   const save = () => localStorage.setItem("ctiwb-trends", JSON.stringify({ mode: st.mode, view: st.view, days: st.days, rDays: st.rDays, allCountries: st.allCountries }));
 
   // ----- mode switch -----
@@ -252,9 +252,7 @@ export function initTrends(deps) {
         h("div", { class: "section" }, h("h3", {}, "Mentions per day"), barChart(p.timeline.map((x) => x.count), p.timeline.map((x) => x.date), { hgt: 70, highlightLast: true })),
         v && v.total ? h("div", { class: "section" },
           h("h3", {}, `Victims on leak sites · ${v.total}`),
-          h("div", { class: "split" },
-            h("div", {}, h("div", { class: "eyebrow" }, "Countries"), ...v.by_country.map((c) => hbar(countryName(c.country), c.count, v.by_country[0].count))),
-            h("div", {}, h("div", { class: "eyebrow" }, "Sectors"), ...v.by_sector.map((c) => hbar(c.sector, c.count, v.by_sector[0].count)))),
+          h("div", {}, h("div", { class: "eyebrow" }, "Countries"), ...v.by_country.map((c) => hbar(countryName(c.country), c.count, v.by_country[0].count))),
           h("ul", { class: "victims compact" }, ...v.recent.slice(0, 10).map(victimRow))) : null,
         p.co_mentions.length ? h("details", { class: "section" }, h("summary", {}, "Often mentioned together"),
           h("div", { class: "chips" }, ...p.co_mentions.map((c) => h("button", { class: "chip", onclick: () => openEntity(c.id) }, `${c.name} · ${c.count}`)))) : null,
@@ -288,7 +286,7 @@ export function initTrends(deps) {
     const settings = getSettings();
     const my = settings?.ransom_countries || [];
     const countries = st.allCountries ? [] : my;
-    const q = new URLSearchParams({ days: st.rDays, countries: countries.join(","), sector: st.sector, group: st.group });
+    const q = new URLSearchParams({ days: st.rDays, countries: countries.join(","), group: st.group });
     const d = await api(`/api/ransomware?${q}`);
 
     const delta = d.comparable ? d.total - d.prev_total : 0;
@@ -312,9 +310,6 @@ export function initTrends(deps) {
       ...(!st.allCountries ? my.map((c) => h("span", { class: "tag outline removable" }, countryName(c),
         h("button", { title: "Remove", "aria-label": `Remove ${countryName(c)}`, onclick: async () => { await saveSetting({ ransom_countries: my.filter((x) => x !== c) }, { quiet: true }); loadRansom(); } }, icon("x")))) : []),
       addSel);
-    const sectorSel = h("select", { class: "input" }, h("option", { value: "" }, "All sectors"), ...d.sectors_all.map((s) => h("option", { value: s }, s)));
-    sectorSel.value = st.sector;
-    sectorSel.addEventListener("change", () => { st.sector = sectorSel.value; loadRansom(); });
     const groupNote = st.group ? h("span", { class: "tag removable" }, `Group: ${st.group}`, h("button", { title: "Clear", "aria-label": "Clear group filter", onclick: () => { st.group = ""; loadRansom(); } }, icon("x"))) : null;
 
     // stacked weekly chart
@@ -322,10 +317,11 @@ export function initTrends(deps) {
     const legend = h("div", { class: "legend" }, ...d.chart_groups.map((g, i) => h("span", {}, h("span", { class: "k-dot", style: `background:${COLORS[i % COLORS.length]}` }), g)));
 
     const maxG = d.top_groups[0]?.count || 1;
+    const showCountries = (st.allCountries || countries.length !== 1) && d.top_countries.length > 0;
     box.replaceChildren(...[
-      h("div", { class: "trend-bar wrap" }, chips, h("span", { class: "spacer" }), sectorSel, periodSeg,
+      h("div", { class: "trend-bar wrap" }, chips, h("span", { class: "spacer" }), periodSeg,
         h("button", { class: "btn small", title: "Alerts for new victims with these filters", onclick: () => watch({
-          kind: "ransom", spec: { countries: countries, sectors: st.sector ? [st.sector] : [], groups: st.group ? [st.group] : [] } }) }, icon("bell"), "Watch")),
+          kind: "ransom", spec: { countries: countries, groups: st.group ? [st.group] : [] } }) }, icon("bell"), "Watch")),
       groupNote ? h("div", { class: "row" }, groupNote) : null,
       h("div", { class: "kpis static" },
         kpi("Victims", d.total, `in ${st.rDays} days${countries.length ? ` · ${countries.join(", ")}` : " · worldwide"}`),
@@ -333,9 +329,9 @@ export function initTrends(deps) {
           ? kpi("Change", pct === null ? "–" : `${delta >= 0 ? "+" : ""}${pct}%`, `vs ${d.prev_total} the ${st.rDays} days before`, delta > 0 ? "crit" : "")
           : kpi("Change", "–", `history starts ${since(d.covered_from)}, too short to compare`),
         kpi("Most active", d.top_groups[0]?.group || "–", d.top_groups[0] ? `${d.top_groups[0].count} victims` : "", "hot"),
-        kpi("Top sector", d.top_sectors[0]?.sector || "–", d.top_sectors[0] ? `${d.top_sectors[0].count} victims` : "")),
+        kpi("Active groups", d.groups_active, `with victims in ${st.rDays} days`)),
       h("section", { class: "card" }, h("div", { class: "card-head" }, h("h2", {}, "Victims per week"), h("span", { class: "spacer" }), legend), chart),
-      h("div", { class: "tgrid two" },
+      h("div", { class: showCountries ? "tgrid two" : "" },
         h("section", { class: "card" }, h("div", { class: "card-head" }, h("h2", {}, "Groups")),
           h("ul", { class: "tlist" }, ...d.top_groups.map((g) => h("li", { class: "trow", onclick: () => { st.group = g.group; loadRansom(); } },
             h("div", { class: "tname" }, h("span", { title: g.group }, g.group),
@@ -343,11 +339,12 @@ export function initTrends(deps) {
             h("span", { class: "hb-track wide" }, h("span", { class: "hb-fill", style: `width:${(g.count / maxG) * 100}%` })),
             h("div", { class: "tcount" }, g.count),
             deltaBadge({ count: g.count, prev: g.prev, new: g.prev === 0 && g.count >= 2, spiking: g.prev !== null && g.count >= 3 && g.count >= 2 * g.prev + 1 }))))),
-        h("section", { class: "card" }, h("div", { class: "card-head" }, h("h2", {}, st.allCountries || countries.length !== 1 ? "Sectors & countries" : "Sectors")),
-          ...d.top_sectors.map((s) => hbar(s.sector, s.count, d.top_sectors[0].count)),
-          st.allCountries || countries.length > 1 ? [h("div", { class: "eyebrow gap" }, "Countries"), ...d.top_countries.map((c) => hbar(countryName(c.country), c.count, d.top_countries[0].count))] : null)),
+        showCountries ? h("section", { class: "card" }, h("div", { class: "card-head" }, h("h2", {}, "Countries")),
+          ...d.top_countries.map((c) => hbar(countryName(c.country), c.count, d.top_countries[0].count))) : null),
       h("section", { class: "card" }, h("div", { class: "card-head" }, h("h2", {}, `Latest victims · ${d.recent.length}${d.total > d.recent.length ? ` of ${d.total}` : ""}`), h("span", { class: "spacer" }),
-        h("span", { class: "muted small" }, `Source: ransomware.live · updated ${ago(d.fetched)} · ${d.stored} stored`)),
+        d.source && ["failing", "broken"].includes(d.source.state)
+          ? h("span", { class: "st err", title: d.source.detail }, `ransomware.live: ${d.source.label.toLowerCase()} (${d.source.detail}) · last update ${ago(d.fetched)}`)
+          : h("span", { class: "muted small" }, `Source: ransomware.live · updated ${ago(d.fetched)} · ${d.stored} stored`)),
         d.recent.length ? h("ul", { class: "victims" }, ...d.recent.map(victimRow)) : h("p", { class: "muted small" }, "No victims with these filters.")),
     ].filter(Boolean));
   }

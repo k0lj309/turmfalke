@@ -344,7 +344,6 @@ export function initWatches({ openArticle, openLookup, openEntity, categories, s
         const mk = (key, ph, val) => (inputs[key] = h("input", { class: "input", placeholder: ph, value: val || "" }));
         fields.replaceChildren(
           field("Countries", "Two-letter codes, comma-separated", mk("countries", "DE, AT, CH", (s.countries || settings()?.ransom_countries || []).join(", "))),
-          field("Sectors", "As ransomware.live names them; empty = all", mk("sectors", "Manufacturing, Healthcare", (s.sectors || []).join(", "))),
           field("Groups", "Empty = all groups", mk("groups", "akira, qilin", (s.groups || []).join(", "))),
           field("Victim name or domain contains", "e.g. a supplier or customer", mk("q", "acme", s.q)),
         );
@@ -364,14 +363,14 @@ export function initWatches({ openArticle, openLookup, openEntity, categories, s
         const e = ents.find((x) => x.name.toLowerCase() === v || x.aliases.some((a) => a.toLowerCase() === v));
         return { entity: e?.id || "", fulltext: inputs.fulltext.checked };
       }
-      if (kind === "ransom") return { countries: list(inputs.countries.value), sectors: list(inputs.sectors.value), groups: list(inputs.groups.value), q: inputs.q.value.trim() };
+      if (kind === "ransom") return { countries: list(inputs.countries.value), groups: list(inputs.groups.value), q: inputs.q.value.trim() };
       return { terms: list(inputs.terms.value) };
     }
     function autoName(sp) {
       if (kind === "builder") return qb.sentence().replace(/^Stories naming /, "").slice(0, 80) || "Query";
       if (kind === "query") return sp.q.slice(0, 60);
       if (kind === "entity") return ents.find((e) => e.id === sp.entity)?.name || "Actor";
-      if (kind === "ransom") return `Ransomware: ${[sp.countries.join(", "), sp.sectors.join(", "), sp.groups.join(", "), sp.q].filter(Boolean).join(" · ")}`.slice(0, 80);
+      if (kind === "ransom") return `Ransomware: ${[sp.countries.join(", "), sp.groups.join(", "), sp.q].filter(Boolean).join(" · ")}`.slice(0, 80);
       return `KEV: ${sp.terms.join(", ")}`.slice(0, 80);
     }
     const showErr = (m) => { err.textContent = m; err.classList.toggle("hidden", !m); };

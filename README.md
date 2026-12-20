@@ -44,7 +44,7 @@ Turmfalke has four tabs: **News**, **Trends**, **Watches** and **Catalog**. **Se
 
 **Trends** has two views:
 - **What's trending**: which actors, malware, ransomware groups, vendors and CVEs come up most in the last 7, 14, 30 or 90 days, with a bar per day and, once there is enough history, "rising"/"new" badges. CVEs carry the product they affect (from the KEV catalog, otherwise the product the stories name most) and their EPSS score. Switch to **Heatmap** for one grid of the most-named names × days: darker means more stories that day, so waves and one-day spikes stand out. Click a name for its **profile**: aliases, origin, MITRE link, every story, names often mentioned alongside it and, on request, ATT&CK techniques and indicators from the full reports.
-- **Ransomware victims**: victims from leak sites (data from ransomware.live), filtered by your countries (default: DE, AT, CH), sector and group.
+- **Ransomware victims**: victims from leak sites (data from ransomware.live), filtered by your countries (default: DE, AT, CH) and group.
 
 ![What's trending](docs/screenshots/trends.png)
 
@@ -100,7 +100,7 @@ A **watch** is a saved search. When a fetch brings something new that matches, i
 Each alert shows:
 - the **title**: the headline; for ransomware "victim – group", for KEV the CVE and its name
 - **which watch** matched, with its icon
-- **the source** (feed, leak site or CISA KEV) and details such as category, country or sector
+- **the source** (feed, leak site or CISA KEV) and details such as category or country
 - **when** it happened
 
 A yellow dot means unread. Clicking an alert opens the article in the News tab, the leak post or the CVE lookup, and marks it read. The check mark marks it read without opening it.
@@ -118,7 +118,7 @@ With the **bell** in the top right turned on, you also get a **desktop notificat
 | **Query builder** | a story meets every required row and matches no exclusion | (Akira OR Qilin) AND a KEV CVE, excluding webinars |
 | **Text search** | a new article matches the search | `(Fortinet OR FortiGate) AND (zero-day OR "actively exploited") -webinar` |
 | **Actor / malware** | a new article names it or one of its aliases; for ransomware groups also new victims on their leak site | APT28, Akira, ClickFix, Fortinet |
-| **Ransomware victims** | a new victim matches country, sector, group or name | DE, AT, CH · Manufacturing |
+| **Ransomware victims** | a new victim matches country, group or name | DE, AT, CH · Akira |
 | **CISA KEV** | CISA adds a matching CVE, vendor or product to the KEV catalog | `Fortinet`, `Citrix NetScaler`, `CVE-2026-12345` |
 
 ### Building a watch
@@ -135,7 +135,7 @@ Use up to eight rows total across groups and exclusions, with 40 alternatives ea
 
 **Search scope** defaults to headline and summary. The builder also offers **Headline** and **Full story**. Text and actor watches offer **Also search the full story**. Full story checks up to 120,000 characters of available body text alongside the headline and summary. Exclusions apply across that scope. Previews and backfills use cached bodies and fall back to feed text when unavailable.
 
-**Each alert explains itself**: the matching words are marked in a short excerpt (from the story if it was found in the full text), followed by the facts that matter: other actors, malware and vendors named in the story and its CVEs (with KEV); for a ransomware victim its country, sector, website and what the group writes; for a KEV entry the product, whether it is used by ransomware, EPSS and the patch deadline. Names and CVEs are clickable.
+**Each alert explains itself**: the matching words are marked in a short excerpt (from the story if it was found in the full text), followed by the facts that matter: other actors, malware and vendors named in the story and its CVEs (with KEV); for a ransomware victim its country and what the group writes; for a KEV entry the product, whether it is used by ransomware, EPSS and the patch deadline. Names and CVEs are clickable.
 
 **A new watch starts quiet**: it alerts on what arrives after you create it, so it doesn't flood you with old news. To see right away what it catches, leave **Start with matches from the last 7 days** on when you create it, or use **Show matches from the last 7 days** in an empty inbox. Both add real matches only.
 
@@ -164,7 +164,7 @@ flowchart LR
 
 1. **Feeds**: up to 8 at a time. Turmfalke sends `If-None-Match` / `If-Modified-Since`, so unchanged feeds transfer nothing. Each article is stored once, unique per feed and link. An entry without a date gets the time it was first fetched.
 2. **KEV**: the full KEV catalog from CISA (JSON) is loaded at most every 12 hours. Turmfalke records when each CVE first appeared.
-3. **Ransomware**: the newest victims on every fetch, plus the current month's list every 12 hours. Here too Turmfalke records when each victim first appeared.
+3. **Ransomware**: the newest victims from the ransomware.live RSS feed on every fetch. The feed lists about the last 200 claims, a few days' worth, so victims are only missed if Turmfalke was off for several days. It names victim, group and country, but no sector. Here too Turmfalke records when each victim first appeared.
 4. **Full text**: when an active watch requests full text: the pages of the new articles are read, at most 60 per fetch, 4 at a time, each page once (a page that can't be read isn't tried again). Unrestricted full-text searches skip the ransomware feed by default.
 5. **Watches**: each active watch looks only at what arrived since its last run, and every match enters the inbox once. The very first KEV download and articles older than a week never alert. A new watch won't flood you with old items.
 6. **Backup**: once a day (see [Backups](#backups)).
@@ -220,6 +220,8 @@ Feeds break quietly: a site moves its feed, blocks automated requests or stops u
 
 How often a feed "usually" posts comes from the dates of its own stories over the last 30 days, so it works from the first day. The last three need attention: they go to the top of the list, and a count appears on the gear icon. The refresh button on a row fetches that feed right away.
 
+The CISA KEV catalog and the ransomware.live victims are checked the same way under **Other sources** on the same page: when one has failed for 6 hours and 3 tries, it counts on the gear icon too, and the ransomware view says so next to its last update.
+
 ### Indicators
 
 - **In articles**, domains and URLs count only when they are defanged (`evil[.]com`, `hxxp://`). Otherwise every news page would produce dozens of harmless domains. IPs, hashes, CVEs and so on are always recognised.
@@ -234,7 +236,7 @@ Turmfalke sends **nothing** to vendors, analytics services or its developer. The
 |---|---|---|
 | The feeds (list under Settings → Feeds) | on every fetch | a plain request for the feed address. User-Agent: `turmfalke/0.1 (personal RSS reader)`. No cookies. If a site refuses with HTTP 403, Turmfalke retries once with `curl`; some sites (e.g. cisa.gov) block Python's network library but not curl. That sidesteps the site's filter, so it can be turned off under Settings → General ("Retry blocked feeds with curl"), and it is never used for article pages. |
 | CISA (`cisa.gov`) | at most every 12 hours | a request for the public KEV catalog |
-| ransomware.live (`api.ransomware.live`) | on every fetch, plus the monthly list every 12 hours | requests for public victim lists |
+| ransomware.live (`www.ransomware.live`) | on every fetch | a plain request for its public RSS feed of new victims |
 | FIRST EPSS (`api.first.org`) | when you open an article that names CVEs, or the Trends tab lists CVEs; cached for 24 hours | **only the CVE IDs**, e.g. `CVE-2026-1234` |
 | An article's web page | when you ask for the full text (`E`, "Read reports"), or for new articles while a watch requests full text (at most 60 per fetch, each page once) | a request for the article URL, like a normal page visit. Public internet addresses only, never your home network. |
 | Lookup services (VirusTotal, Shodan, urlscan …) | **only when you click a link** | the indicator is part of the link your browser opens |

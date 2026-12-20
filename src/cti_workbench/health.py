@@ -8,11 +8,18 @@ States:
   quiet     fetching works, but no new story for much longer than usual: needs attention
   pending   not fetched yet
   off       turned off
+
+The other sources (CISA KEV, ransomware.live) are not feeds: their last success or error
+is kept in meta and checked the same way, so a source that stopped answering shows up
+next to the feeds instead of failing quietly.
 """
 
 from __future__ import annotations
 
+import json
 from datetime import datetime, timedelta, timezone
+
+import httpx
 
 from .db import Database
 
@@ -22,6 +29,7 @@ QUIET_MIN = timedelta(days=7)      # never call a feed quiet before this (weeken
 QUIET_FACTOR = 4                   # ... or before 4 times its usual gap between stories
 RATE_DAYS = 30
 ATTENTION = {"broken", "empty", "quiet"}
+SOURCES = {"kev": "CISA KEV catalog", "ransomware": "ransomware.live victims"}
 
 
 def _dt(s: str | None) -> datetime | None:
@@ -103,4 +111,48 @@ def feeds(db: Database) -> dict[int, dict]:
 
 def attention(db: Database) -> list[dict]:
     names = {f["id"]: f["name"] for f in db.query("SELECT id, name FROM feeds")}
-    return [{"id": fid, "name": names[fid], **h} for fid, h in feeds(db).items() if h["state"] in ATTENTION]
+    bad = [{"id": fid, "name": names[fid], **h} for fid, h in feeds(db).items() if h["state"] in ATTENTION]
+    return bad + [{"id": None, **h} for h in sources(db).values() if h["state"] in ATTENTION]
+
+
+def describe(exc: Exception) -> str:
+    """A short reason for a failed download, like the feed table shows."""
+    if isinstance(exc, httpx.HTTPStatusError):
+        return f"HTTP {exc.response.status_code}"
+    return f"{type(exc).__name__}: {exc}"[:300]
+
+
+def _source(db: Database, key: str) -> dict:
+    try:
+        return json.loads(db.get_meta(f"source_{key}") or "{}")
+    except ValueError:
+        return {}
+
+
+def source_ok(db: Database, key: str) -> None:
+    db.set_meta(f"source_{key}", json.dumps({"ok": datetime.now(timezone.utc).replace(microsecond=0).isoformat()}))
+
+
+def source_failed(db: Database, key: str, error: str) -> None:
+    prev = _source(db, key)
+    now = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+    db.set_meta(f"source_{key}", json.dumps({"ok": prev.get("ok", ""), "error": error[:300],
+                                             "since": prev.get("since") or now, "fails": int(prev.get("fails") or 0) + 1}))
+
+
+def sources(db: Database, now: datetime | None = None) -> dict[str, dict]:
+    now = now or datetime.now(timezone.utc)
+    out = {}
+    for key, name in SOURCES.items():
+        s = _source(db, key)
+        base = {"key": key, "name": name, "last_ok": s.get("ok") or None, "detail": ""}
+        if s.get("error"):
+            since = _dt(s.get("since")) or now
+            long = now - since >= BROKEN_AFTER and int(s.get("fails") or 0) >= BROKEN_FAILS
+            out[key] = base | {"state": "broken" if long else "failing",
+                               "label": f"Failing for {_span(now - since)}" if long else "Last update failed", "detail": s["error"]}
+        elif s.get("ok"):
+            out[key] = base | {"state": "ok", "label": "OK"}
+        else:
+            out[key] = base | {"state": "pending", "label": "Not fetched yet"}
+    return out

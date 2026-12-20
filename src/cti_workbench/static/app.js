@@ -657,7 +657,9 @@ async function pollStatus() {
       if (fresh.length) toast(`${fresh.length} new high-priority match${fresh.length > 1 ? "es" : ""}`);
     }
     setWatchUnread(s.watch_unread);
+    state.sources = s.sources || [];
     setFeedProblems(s.feed_problems || []);
+    renderSources();
     const wfresh = (s.watch_alerts || []).filter((a) => !state.seenAlerts.has(`w${a.event_seq}`));
     wfresh.forEach((a) => state.seenAlerts.add(`w${a.event_seq}`));
     if (wfresh.length) {
@@ -1156,7 +1158,9 @@ function renderFeeds() {
   const cats = [...new Set(state.feeds.map((f) => f.category))].sort();
   const bad = state.feeds.filter((f) => FEED_ATTENTION.has(f.health?.state));
   $("#feed-summary").textContent = `${state.feeds.filter((f) => f.enabled).length} active · ${state.feeds.length} total` + (bad.length ? ` · ${bad.length} need${bad.length === 1 ? "s" : ""} attention` : " · all healthy");
-  setFeedProblems(bad.map((f) => ({ name: f.name, label: f.health.label })));
+  setFeedProblems([...bad, ...(state.sources || [])].filter((x) => FEED_ATTENTION.has((x.health || x).state))
+    .map((x) => ({ name: x.name, label: (x.health || x).label })));
+  renderSources();
   $("#cat-options").replaceChildren(...cats.map((c) => h("option", { value: c })));
   // feeds that need attention first, then the usual order (category, name)
   const rank = (f) => (FEED_ATTENTION.has(f.health?.state) ? 0 : f.health?.state === "failing" ? 1 : 2);
@@ -1189,6 +1193,16 @@ function renderFeeds() {
   }));
 }
 
+// KEV and ransomware.live: not feeds, but fetched with them and checked the same way
+function renderSources() {
+  $("#source-rows").replaceChildren(...(state.sources || []).map((s) => h("tr", { class: FEED_ATTENTION.has(s.state) ? "attention" : s.state === "failing" ? "failing" : "" },
+    h("td", {}, s.name),
+    h("td", { title: s.last_ok || "" }, s.last_ok ? ago(s.last_ok) : "–"),
+    h("td", { class: "feed-health", title: [s.label, s.detail].filter(Boolean).join("\n") },
+      h("div", { class: "fh-line" }, h("span", { class: `st ${FEED_STATE[s.state] || ""}` }, s.label)),
+      s.detail ? h("div", { class: "fh-detail" }, s.detail) : null))));
+}
+
 $("#feed-add").addEventListener("submit", async (e) => {
   e.preventDefault();
   const fd = new FormData(e.target);
@@ -1209,7 +1223,7 @@ $("#feed-add").addEventListener("submit", async (e) => {
 function setWatchUnread(n) { $("#tab-watch-unread").textContent = n || ""; }
 function setFeedProblems(list) {
   const n = list.length ? String(list.length) : "";
-  const tip = list.length ? `Feeds that need attention:\n${list.map((p) => `${p.name}: ${p.label}`).join("\n")}` : "";
+  const tip = list.length ? `Sources that need attention:\n${list.map((p) => `${p.name}: ${p.label}`).join("\n")}` : "";
   for (const id of ["#tab-admin-warn", "#nav-feeds-warn"]) { $(id).textContent = n; $(id).title = tip; }
 }
 const catalogUI = initCatalog(id => { showTab("trends"); trendsUI.openEntity(id); }, () => loadArticles(), prefill => { showTab("watches"); watchesUI.open(prefill); });

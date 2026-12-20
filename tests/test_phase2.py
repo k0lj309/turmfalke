@@ -79,7 +79,7 @@ def test_ransomware_store_and_summary(app, client):
     items = [
         {"victim": "Acme GmbH", "group": "qilin", "country": "DE", "activity": "Manufacturing", "discovered": iso(2), "url": "https://www.ransomware.live/id/x"},
         {"victim": "Beta AG", "group": "qilin", "country": "CH", "activity": "Not Found", "discovered": iso(3)},
-        {"post_title": "Gamma Inc", "group_name": "akira", "country": "US", "activity": "Healthcare", "discovered": iso(40)},
+        {"victim": "Gamma Inc", "group": "akira", "country": "US", "discovered": iso(40)},
         {"victim": "", "group": "x", "discovered": iso(1)},  # dropped
     ]
     assert ransomware.store(db, items) == 3
@@ -90,7 +90,7 @@ def test_ransomware_store_and_summary(app, client):
     assert not d["comparable"] and d["prev_total"] is None and d["top_groups"][0]["prev"] is None
     d14 = client.get("/api/ransomware?days=14").json()
     assert d14["comparable"] and d14["prev_total"] == 0
-    assert {s["sector"] for s in d["top_sectors"]} == {"Manufacturing", "Unknown"}
+    assert d["groups_active"] == 1 and "top_sectors" not in d and d["source"]["state"] == "pending"
     assert client.get("/api/ransomware?days=90").json()["total"] == 3
     v = ransomware.for_groups(db, ["qilin"])
     assert v["total"] == 2

@@ -244,7 +244,7 @@ def clean_spec(kind: str, spec: dict, catalog=DEFAULT) -> dict:
             "q": str(spec.get("q") or "").strip()[:200],
         }
         if not any(out.values()):
-            raise ValueError("Set at least one country, sector, group or victim name: otherwise every victim would alert")
+            raise ValueError("Set at least one country, group or victim name: otherwise every victim would alert")
         return out
     terms = _strs(spec.get("terms"))
     if not terms:
