@@ -585,13 +585,6 @@ async function openLookup(text = "") {
     results));
   if (text) run(); else setTimeout(() => input.focus(), 0);
 }
-$("#quick-lookup").addEventListener("submit", (e) => {
-  e.preventDefault();
-  const v = $("#quick-input").value.trim();
-  $("#quick-input").value = "";
-  $("#quick-input").blur();
-  openLookup(v);
-});
 $("#btn-lookup").addEventListener("click", () => openLookup());
 
 // ---------- refresh / status / alerts ---------------------------------------------
@@ -751,7 +744,7 @@ document.addEventListener("keydown", (e) => {
   if (k === "?") return showHelp();
   if (k === "r") return doRefresh();
   if (k === "t") return toggleTheme();
-  if (k === "l") { e.preventDefault(); return $("#quick-lookup").offsetParent ? $("#quick-input").focus() : openLookup(); }
+  if (k === "l") { e.preventDefault(); return openLookup(); }
   if (!newsVisible) return;
   if (k === "j" || k === "ArrowDown") { e.preventDefault(); select(Math.min(state.sel + 1, state.items.length - 1), { scroll: true }); }
   else if (k === "k" || k === "ArrowUp") { e.preventDefault(); select(Math.max(state.sel - 1, 0), { scroll: true }); }
