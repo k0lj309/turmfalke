@@ -5,13 +5,16 @@
 <h1 align="center">Turmfalke</h1>
 
 <p align="center"><b>Personal threat-intel monitoring from public sources</b><br>
-News · Trends · Ransomware victims · Watches · Catalog</p>
+News · Trends · Ransomware victims · Watches</p>
 
 Which vulnerabilities affect the products you use? Which groups are targeting your sector? Turmfalke (German for kestrel, the small falcon that hovers in place while it watches the ground) brings security news, CERT advisories, research and ransomware claims into one local dashboard. Set up watches for your products, region and threat actors, then review the last 24 hours in one inbox.
 
 - Uses **public sources only**. No account, no API key, no connection to commercial TI platforms.
 - Runs **locally on your computer** (`127.0.0.1`) or **in your own homelab**, reachable only through your private Tailscale network.
 - **All data lives in one SQLite file** (`data/workbench.db`). No telemetry, no cloud.
+- Works on **macOS and Linux** (Docker for the homelab); Windows should work but isn't tested.
+
+> **Status**: a personal project, built and used by one analyst and maintained in spare time. It is not affiliated with, endorsed by or connected to any security vendor; feed and product names belong to their owners. Issues and suggestions are welcome, see [Contributing](#contributing).
 
 ![A 20-second tour: News, Trends, the watch inbox, the Catalog and Settings](docs/screenshots/demo.gif)
 
@@ -29,6 +32,8 @@ Which vulnerabilities affect the products you use? Which groups are targeting yo
 - [Homelab (Docker + Tailscale)](#homelab-docker--tailscale)
 - [Backups](#backups)
 - [Project layout and development](#project-layout-and-development)
+- [Contributing](#contributing)
+- [License](#license)
 
 ## What it does
 
@@ -52,16 +57,11 @@ Turmfalke has three tabs: **News**, **Trends** and **Watches**. **Settings**, in
 
 ![Alert inbox with matches from several watches](docs/screenshots/watches-inbox.png)
 
-**Catalog** (Settings → Catalog, key `4`) lets you search threat actors, malware, ransomware groups and vendors or products by name or alias. Filter by type, tag or collection. Article counts cover the last 30 days of enabled news feeds and exclude the ransomware tracker. The table starts with the most mentioned entities. Click a heading to sort, or use the sort menu on small screens. **Filters** opens the type, activity and collection filters. Turmfalke remembers the filter, tag and sort order in your browser. Select a row to see its aliases, collections, watches and recent stories. Choose **Profile** for the full history.
-
-- **Watches** counts active entity and builder watches that include a positive entity, type or collection condition. Additional conditions still apply. Text searches and exclusions are outside this count.
-- Use **New collection** to create an empty collection. Select rows to add or remove tags and memberships together. Renaming a collection updates saved references. **Watch collection** follows changing membership. **Watch selected** uses the current selection of up to 40 entities.
-- Use **Preview matches** in the editor to test recognition against headlines and summaries from the last 30 days before saving.
-
-- Choose **Add entity** or **Edit**. Enter one alias per line. A trailing `*` matches prefixes. For ambiguous names, turn off name matching and add more specific aliases. Enter exact spellings for case-sensitive terms and source names to ignore where needed.
-- Use tags to organize the catalog. To monitor several entities together, add the same collection name to each, then select that collection in the query builder. Membership updates automatically. Collection names are case-sensitive. Remove a collection from watches before deleting it. Collections created in the sidebar can stay empty. A collection created only through entity edits must retain a member while referenced.
-- Disable recognition to stop new matches while preserving saved references. **Restore defaults** clears a built-in entry’s local edits. Custom entries can be disabled. Existing alerts remain in the inbox.
-- Configuration exports include custom entries and local overrides. Import merges them by stable ID, replacing local edits for matching IDs. Built-in data stays in the application.
+**Catalog** (Settings → Catalog, key `4`): every threat actor, malware family, ransomware group and vendor or product Turmfalke recognises, with its aliases, how often it was mentioned in the last 30 days and which watches use it.
+- **Edit** a name to add aliases (one per line, a trailing `*` matches prefixes), turn off matching for an ambiguous name, add case-sensitive spellings or sources to ignore. **Preview matches** tests the change against the last 30 days before you save. **Restore defaults** undoes your edits to a built-in entry.
+- **Add entity** for a group or product Turmfalke doesn't know yet.
+- **Collections** group names (e.g. "Our vendors") so one watch can follow all of them; **tags** help you sort the list. **Filters** narrows the list by type, activity or your changes.
+- Your changes are stored locally and travel with configuration exports.
 
 **Settings** (gear icon at the top right, key `,`): fetching and retention, alerts and digest, keyword lists, feeds with a health check per feed, lookup services, phone access, backups and export/import. A number on the gear means some feeds need attention.
 
@@ -83,7 +83,7 @@ uv run turmfalke          # opens http://127.0.0.1:8765
 
 The first fetch of all feeds takes about 30 seconds. After that Turmfalke fetches every 20 minutes while it runs (Settings → General).
 
-Options: `--port 8765`, `--no-browser`, `--db path/to/file.db`, `--refresh-minutes N`. The old commands `kestrel` and `cti-workbench` still work.
+Options: `--port 8765`, `--no-browser`, `--db path/to/file.db`, `--refresh-minutes N`.
 
 ### Your first watch
 
@@ -263,8 +263,8 @@ The `data/` folder is excluded from git (`.gitignore`), so your data never ends 
 
 ## Security
 
-- **Listens locally only**: on the Mac only on `127.0.0.1`. Phone access is only through the Tailscale address, never on Wi-Fi or an office network.
-- **Sign-in with a token**: every device except the Mac itself signs in once with a token (192 random bits) and gets an `HttpOnly` / `SameSite=Strict` cookie. Wrong attempts are delayed by one second. In the homelab every device has to sign in. "Sign out all devices" creates a new token.
+- **Listens locally only**: on your computer only on `127.0.0.1`. Phone access is only through the Tailscale address, never on Wi-Fi or an office network.
+- **Sign-in with a token**: every device except the computer running Turmfalke signs in once with a token (192 random bits) and gets an `HttpOnly` / `SameSite=Strict` cookie. Wrong attempts are delayed by one second. In the homelab every device has to sign in. "Sign out all devices" creates a new token.
 - **Protection from other websites**: other sites open in your browser can't change anything, because writes need a custom header (`X-CTIWB`), and unknown host names are rejected (protection against DNS rebinding).
 - **Feed content is never inserted as HTML**, only shown as text. On top of that: a strict Content Security Policy, `X-Frame-Options: DENY` and `nosniff`.
 - **Blocked stays blocked for articles**: when a site refuses automated visits to its article pages, Turmfalke accepts that and doesn't try another way.
@@ -323,12 +323,12 @@ The layout adapts:
 - **iPad** (portrait, landscape and Split View): list and article side by side, profiles slide in from the right. With a keyboard all shortcuts work.
 
 **When Turmfalke runs on your computer:**
-1. Install Tailscale on the Mac and on the iPhone/iPad, and sign in with the same account.
-2. On the Mac, open Settings → **Phone access** and turn on "Allow phone access".
+1. Install Tailscale on your computer and on the iPhone/iPad, and sign in with the same account.
+2. On your computer, open Settings → **Phone access** and turn on "Allow phone access".
 3. Scan the QR code with the device's camera. That signs the device in.
 4. In Safari, tap **Share → Add to Home Screen**. The icon then opens Turmfalke like a regular app.
 
-The Mac has to be awake and Turmfalke running. For 24/7 use there's the homelab setup.
+Your computer has to be awake and Turmfalke running. For 24/7 use there's the homelab setup.
 
 ## Homelab (Docker + Tailscale)
 
@@ -357,9 +357,9 @@ docker compose logs app       # on first start this shows the sign-in link /auth
 
 For a private fork, `git clone` on the server needs GitHub access there, e.g. `gh auth login` or a deploy key.
 
-Open `https://turmfalke.<your-tailnet>.ts.net/auth?token=…` on your Mac. The first HTTPS request can take a few seconds while the certificate is issued. Afterwards Settings → **Devices & sign-in** shows a QR code for your iPhone and iPad. In the Tailscale console you can set "Disable key expiry" on the `turmfalke` machine so it doesn't drop off the network.
+Open `https://turmfalke.<your-tailnet>.ts.net/auth?token=…` on your computer. The first HTTPS request can take a few seconds while the certificate is issued. Afterwards Settings → **Devices & sign-in** shows a QR code for your iPhone and iPad. In the Tailscale console you can set "Disable key expiry" on the `turmfalke` machine so it doesn't drop off the network.
 
-**Bring your data from the Mac**: in the Mac app, Settings → Data & backup → **Back up now**. Then copy the newest `data/backups/workbench-DATE.db` to the server as `data/workbench.db`, *before* the first `docker compose up`. Keyword lists, watches, read/starred, notes, settings and the ransomware history come along. Then quit the Mac app so only one copy fetches feeds.
+**Bring your existing data**: in the local app, Settings → Data & backup → **Back up now**. Then copy the newest `data/backups/workbench-DATE.db` to the server as `data/workbench.db`, *before* the first `docker compose up`. Keyword lists, watches, read/starred, notes, settings and the ransomware history come along. Then quit the local app so only one copy fetches feeds.
 
 **Day to day:**
 - **Update**: `git pull && docker compose up -d --build`
@@ -377,7 +377,7 @@ Open `https://turmfalke.<your-tailnet>.ts.net/auth?token=…` on your Mac. The f
 
 ## Project layout and development
 
-Python 3.11+ with FastAPI, SQLite, httpx and feedparser. The interface is plain JavaScript with no build step and no external libraries. The Python package is still called `cti_workbench`, and the database file `workbench.db`, so existing installs keep working.
+Python 3.11+ with FastAPI, SQLite, httpx and feedparser. The interface is plain JavaScript with no build step and no external libraries. The Python package is called `cti_workbench` and the database file `workbench.db` for historical reasons.
 
 | File | Purpose |
 |---|---|
@@ -411,6 +411,12 @@ uv run --group browser pytest browser_tests
 
 The screenshots and the GIF in `docs/screenshots/` show real public reports from the feeds. The watches in them are examples. `uv run --group browser python scripts/screenshots.py` records them again from a fresh demo instance (needs network access and ffmpeg), and `scripts/render_icons.py` renders the app icons from `static/logo.svg`.
 
+## Contributing
+
+Bug reports, feed suggestions and new aliases for the catalog are welcome as GitHub issues. For code changes, please open an issue first and run `uv run pytest` (and the browser tests for interface changes) before a pull request. New sources must be public and free to use, without accounts or API keys.
+
+**Security problems**: please report them privately through GitHub's *Report a vulnerability* (Security tab) instead of a public issue.
+
 ## License
 
-[MIT](LICENSE). Ransomware victim data comes from [ransomware.live](https://www.ransomware.live/) and is subject to its terms; credit the source and ask its owner before any commercial use.
+[MIT](LICENSE). Articles, advisories and reports belong to their publishers; Turmfalke only reads their public feeds and stores them on your machine. Ransomware victim data comes from [ransomware.live](https://www.ransomware.live/) and is subject to its terms; credit the source and ask its owner before any commercial use.
