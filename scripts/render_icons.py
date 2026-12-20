@@ -1,10 +1,11 @@
 """Render static/logo.svg to the PNG app icons: uv run --group browser python scripts/render_icons.py"""
+import re
 from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
 STATIC = Path(__file__).resolve().parent.parent / "src" / "cti_workbench" / "static"
-square = (STATIC / "logo.svg").read_text().replace('rx="8"', 'rx="0"')  # iOS and Android round the corners themselves
+square = re.sub(r'rx="[\d.]+"', 'rx="0"', (STATIC / "logo.svg").read_text(), count=1)  # iOS and Android round the corners themselves
 
 with sync_playwright() as p:
     browser = p.chromium.launch()

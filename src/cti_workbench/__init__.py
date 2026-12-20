@@ -1,1 +1,1 @@
-"""Kestrel: personal threat-intel monitoring."""
+"""Turmfalke: personal threat-intel monitoring."""

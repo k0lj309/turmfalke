@@ -1,7 +1,7 @@
 [project]
-name = "kestrel-watch"
+name = "turmfalke"
 version = "0.1.0"
-description = "Kestrel Watch: personal threat-intel monitoring with news, trends and watches from public sources"
+description = "Turmfalke: personal threat-intel monitoring with news, trends and watches from public sources"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
@@ -15,8 +15,9 @@ dependencies = [
 ]
 
 [project.scripts]
-kestrel = "cti_workbench.main:run"
-cti-workbench = "cti_workbench.main:run"  # old name, kept so existing setups keep working
+turmfalke = "cti_workbench.main:run"
+kestrel = "cti_workbench.main:run"        # old names, kept so existing setups keep working
+cti-workbench = "cti_workbench.main:run"
 
 [dependency-groups]
 browser = [

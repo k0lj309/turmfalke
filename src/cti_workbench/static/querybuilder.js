@@ -186,7 +186,7 @@ export function queryBuilder({ spec = {}, ents, lists, collections = [], categor
     rowsBox, addButtons,
     h("div", { class: "qb-opts" },
       h("div", { class: "w-field" }, h("span", { class: "f-label" }, "Search in"), whereSeg,
-        h("span", { class: "f-help" }, "Full story: Kestrel tries to read up to 60 new articles per refresh.")),
+        h("span", { class: "f-help" }, "Full story: Turmfalke tries to read up to 60 new articles per refresh.")),
       h("div", { class: "w-field" }, h("span", { class: "f-label" }, "Only in categories"), catChips, h("span", { class: "f-help" }, "None selected = all feeds"))),
   );
 

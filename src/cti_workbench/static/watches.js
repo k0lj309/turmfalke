@@ -310,7 +310,7 @@ export function initWatches({ openArticle, openLookup, openEntity, categories, s
     const deepSwitch = (on) => {
       inputs.fulltext = h("input", { type: "checkbox" }); inputs.fulltext.checked = !!on;
       return h("div", { class: "w-field" }, h("label", { class: "switch" }, inputs.fulltext, h("span"), "Also search the full story"),
-        h("span", { class: "f-help" }, "Kestrel tries to open up to 60 eligible articles per refresh and reads the story itself, without menus and sidebars. Finds more, but each article page gets a normal visit from Kestrel."));
+        h("span", { class: "f-help" }, "Turmfalke tries to open up to 60 eligible articles per refresh and reads the story itself, without menus and sidebars. Finds more, but each article page gets a normal visit from Turmfalke."));
     };
     const field = (label, help, ctl) => h("label", { class: "w-field" }, h("span", { class: "f-label" }, label), ctl, help ? h("span", { class: "f-help" }, help) : null);
     function drawFields() {

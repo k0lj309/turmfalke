@@ -314,7 +314,7 @@ def test_watch_list_transfer(tmp_path, replace, grouped):
         saved = dst.get("/api/watches").json()["watches"][0]
         assert next(watches.list_items(saved["spec"]))["id"] == local
         assert dst.delete(f"/api/keywords/{local}", headers=W).status_code == 409
-        empty = {"app": "kestrel", "replace_keyword_lists": True, "keyword_lists": []}
+        empty = {"app": "turmfalke", "replace_keyword_lists": True, "keyword_lists": []}
         assert dst.post("/api/admin/import", headers=W, json=empty).status_code == 409
         next(watches.list_items(watch["spec"]))["id"] = 99999
         for url in ("/api/watches", "/api/watches/preview"):

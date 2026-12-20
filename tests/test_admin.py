@@ -55,7 +55,7 @@ def test_old_toolbox_settings_are_ignored(client):
 def test_export_import_roundtrip(client, tmp_path):
     client.patch("/api/settings", json={"digest_days": 3}, headers=W)
     exported = client.get("/api/admin/export").json()
-    assert exported["app"] == "kestrel" and exported["feeds"] and exported["keyword_lists"]
+    assert exported["app"] == "turmfalke" and exported["feeds"] and exported["keyword_lists"]
     with TestClient(create_app(tmp_path / "b.db", background=False)) as other:
         other.delete("/api/keywords/1", headers=W)
         exported["feeds"].append({"name": "New", "url": "https://new.example/feed", "category": "News"})
@@ -81,7 +81,7 @@ def test_atomic_import(client):
 
     before = snapshot()
     good = {"name": "First", "kind": "query", "spec": {"q": "patch"}}
-    payload = {"app": "kestrel", "settings": {"digest_days": 3},
+    payload = {"app": "turmfalke", "settings": {"digest_days": 3},
                "feeds": [{"url": "https://new.example/feed"}],
                "keyword_lists": [{"id": 13, "name": "Special"}],
                "watches": [good, {"name": "Bad", "kind": "builder", "spec": {"groups": [[]]}}]}

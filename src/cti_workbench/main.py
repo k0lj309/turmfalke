@@ -50,7 +50,7 @@ def _bool(v: Any) -> bool:
 
 
 # Sent with every response. no-referrer: opening an article link never tells the site
-# your Kestrel address (e.g. the Tailscale name); frame-ancestors/X-Frame-Options:
+# your Turmfalke address (e.g. the Tailscale name); frame-ancestors/X-Frame-Options:
 # no other site can show the app inside a frame.
 SECURITY_HEADERS = {
     "Content-Security-Policy": "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; "
@@ -151,7 +151,7 @@ def create_app(
         if task:
             task.cancel()
 
-    app = FastAPI(title="Kestrel", lifespan=lifespan, docs_url=None, redoc_url=None)
+    app = FastAPI(title="Turmfalke", lifespan=lifespan, docs_url=None, redoc_url=None)
     app.state.db = db
     app.state.remote = remote.RemoteListener(app, port)
 
@@ -240,7 +240,7 @@ def create_app(
         if not _trusted(request) and remote.token_ok(db, request.cookies.get(remote.COOKIE)):
             start = f"/auth?token={remote.get_token(db)}"
         return JSONResponse({
-            "name": "Kestrel Watch", "short_name": "Kestrel", "start_url": start, "scope": "/",
+            "name": "Turmfalke", "short_name": "Turmfalke", "start_url": start, "scope": "/",
             "display": "standalone", "background_color": "#111418", "theme_color": "#111418",
             "icons": [
                 {"src": "/static/icon-192.png", "sizes": "192x192", "type": "image/png"},
@@ -866,7 +866,7 @@ def create_app(
     def admin_export():
         return JSONResponse(
             export_config(db),
-            headers={"Content-Disposition": f'attachment; filename="kestrel-config-{datetime.now():%Y-%m-%d}.json"'},
+            headers={"Content-Disposition": f'attachment; filename="turmfalke-config-{datetime.now():%Y-%m-%d}.json"'},
         )
 
     @app.get("/api/backups")
@@ -931,7 +931,7 @@ def create_app(
 
 
 def run() -> None:
-    parser = argparse.ArgumentParser(description="Kestrel: personal threat-intel monitoring (news, trends, watches)")
+    parser = argparse.ArgumentParser(description="Turmfalke: personal threat-intel monitoring (news, trends, watches)")
     parser.add_argument("--port", type=int, default=int(os.environ.get("CTIWB_PORT", 8765)))
     parser.add_argument("--db", default=str(DEFAULT_DB), help="SQLite file (default: data/workbench.db)")
     parser.add_argument("--refresh-minutes", type=int, default=os.environ.get("CTIWB_REFRESH"),
@@ -951,7 +951,7 @@ def run() -> None:
     if args.print_token or args.new_token:
         db = Database(args.db)
         tok = remote.new_token(db) if args.new_token else remote.get_token(db)
-        print(f"Sign-in token: {tok}\nSign in at:    <your Kestrel address>/auth?token={tok}")
+        print(f"Sign-in token: {tok}\nSign in at:    <your Turmfalke address>/auth?token={tok}")
         return
 
     import uvicorn
@@ -966,18 +966,18 @@ def run() -> None:
     if args.server:
         first_start = app.state.db.get_meta("remote_token") is None
         tok = remote.get_token(app.state.db)
-        print(f"Kestrel (server mode) listening on {host}:{args.port}", flush=True)
+        print(f"Turmfalke (server mode) listening on {host}:{args.port}", flush=True)
         if first_start:  # print the token once only: container logs often end up in log collectors
-            print(f"First sign-in: open <your Kestrel address>/auth?token={tok}", flush=True)
+            print(f"First sign-in: open <your Turmfalke address>/auth?token={tok}", flush=True)
         else:
-            print("Sign-in token: run  docker compose exec app kestrel --print-token --db /data/workbench.db", flush=True)
+            print("Sign-in token: run  docker compose exec app turmfalke --print-token --db /data/workbench.db", flush=True)
         print("More devices: Settings > Devices & sign-in shows a QR code.", flush=True)
         uvicorn.run(app, host=host, port=args.port, log_level="warning", proxy_headers=True, forwarded_allow_ips="127.0.0.1")
         return
     url = f"http://127.0.0.1:{args.port}/"
     if not args.no_browser:
         threading.Timer(1.2, lambda: webbrowser.open(url)).start()
-    print(f"Kestrel running at {url}  (Ctrl+C to stop)")
+    print(f"Turmfalke running at {url}  (Ctrl+C to stop)")
     uvicorn.run(app, host=host, port=args.port, log_level="warning")
 
 

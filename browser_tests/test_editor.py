@@ -24,7 +24,7 @@ def page(tmp_path):
                     break
                 time.sleep(.05)
             assert server.started
-            browser = getattr(pw, os.getenv("KESTREL_BROWSER","chromium")).launch()
+            browser = getattr(pw, os.getenv("TURMFALKE_BROWSER","chromium")).launch()
             tab = browser.new_page(base_url=f"http://127.0.0.1:{sock.getsockname()[1]}")
             tab.set_default_timeout(4000)
             tab.on("pageerror", lambda e: print(e))
@@ -76,7 +76,7 @@ def test_editor(page, width):
 def test_import(page):
     page.on("dialog", lambda dialog: dialog.accept())
     page.goto("/")
-    for app, message in [("bad", "Import failed"), ("kestrel", "Imported")]:
+    for app, message in [("bad", "Import failed"), ("turmfalke", "Imported")]:
         page.locator("#import-file").set_input_files({
             "name": "config.json", "mimeType": "application/json", "buffer": json.dumps({"app": app}).encode()
         })

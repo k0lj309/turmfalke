@@ -67,7 +67,7 @@ def test_history_and_marks(client):
 
 
 def test_preview_transfer(client):
-    payload = {"app":"kestrel","watches":[{"kind":"ransom","name":"Group","spec":{"groups":["qilin"]}}]}
+    payload = {"app":"turmfalke","watches":[{"kind":"ransom","name":"Group","spec":{"groups":["qilin"]}}]}
     result = client.post("/api/admin/import/preview",json=payload).json()
     assert result["added_watches"] == 1
     assert not client.get("/api/watches").json()["watches"]
@@ -233,6 +233,6 @@ def test_old_list_colours_move_to_current_palette(tmp_path):
 
 def test_exports_from_earlier_names_still_import(client):
     exported = client.get("/api/admin/export").json()
-    assert exported["app"] == "kestrel"
-    for app in ("windhover", "cti-workbench"):
+    assert exported["app"] == "turmfalke"
+    for app in ("kestrel", "windhover", "cti-workbench"):
         assert client.post("/api/admin/import/preview", json=exported | {"app": app}).is_success

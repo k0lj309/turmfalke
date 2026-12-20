@@ -232,39 +232,6 @@ wheels = [
 ]
 
 [[package]]
-name = "kestrel-watch"
-version = "0.1.0"
-source = { editable = "." }
-dependencies = [
-    { name = "fastapi" },
-    { name = "feedparser" },
-    { name = "httpx" },
-    { name = "segno" },
-    { name = "uvicorn" },
-]
-
-[package.dev-dependencies]
-browser = [
-    { name = "playwright" },
-]
-dev = [
-    { name = "pytest" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "fastapi", specifier = ">=0.115" },
-    { name = "feedparser", specifier = ">=6.0" },
-    { name = "httpx", specifier = ">=0.27" },
-    { name = "segno", specifier = ">=1.6.6" },
-    { name = "uvicorn", specifier = ">=0.30" },
-]
-
-[package.metadata.requires-dev]
-browser = [{ name = "playwright", specifier = ">=1.66.1" }]
-dev = [{ name = "pytest", specifier = ">=8.3" }]
-
-[[package]]
 name = "opentelemetry-api"
 version = "1.46.2"
 source = { registry = "https://pypi.org/simple" }
@@ -510,6 +477,39 @@ sdist = { url = "https://files.pythonhosted.org/packages/96/0a/b60362b5362074173
 wheels = [
     { url = "https://files.pythonhosted.org/packages/35/70/1534f824662a75d52de400e00ad5e83b1b8f9e9922fa7e691cb2188abbf7/starlette-1.11.1-py3-none-any.whl", hash = "sha256:46888dc77b765c260339ff1e0a60e99af9b3b7b2c99406f82659aa38d2fa289a", size = 81433, upload-time = "2026-12-18T21:18:38.121Z" },
 ]
+
+[[package]]
+name = "turmfalke"
+version = "0.1.0"
+source = { editable = "." }
+dependencies = [
+    { name = "fastapi" },
+    { name = "feedparser" },
+    { name = "httpx" },
+    { name = "segno" },
+    { name = "uvicorn" },
+]
+
+[package.dev-dependencies]
+browser = [
+    { name = "playwright" },
+]
+dev = [
+    { name = "pytest" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "fastapi", specifier = ">=0.115" },
+    { name = "feedparser", specifier = ">=6.0" },
+    { name = "httpx", specifier = ">=0.27" },
+    { name = "segno", specifier = ">=1.6.6" },
+    { name = "uvicorn", specifier = ">=0.30" },
+]
+
+[package.metadata.requires-dev]
+browser = [{ name = "playwright", specifier = ">=1.66.1" }]
+dev = [{ name = "pytest", specifier = ">=8.3" }]
 
 [[package]]
 name = "typing-extensions"

@@ -2,7 +2,7 @@
 
     uv run --group browser python scripts/screenshots.py
 
-Starts Kestrel on a temporary database, fetches the real public feeds (about 30 seconds),
+Starts Turmfalke on a temporary database, fetches the real public feeds (about 30 seconds),
 adds four example watches with a seven-day backfill, then drives Chromium through the app.
 Needs network access and ffmpeg. Your own database is never touched.
 """
@@ -147,8 +147,8 @@ def phone(browser):
 
 
 def main():
-    work = Path(tempfile.mkdtemp(prefix="kestrel-shots-"))
-    server = subprocess.Popen([shutil.which("kestrel") or "kestrel", "--port", str(PORT), "--no-browser",
+    work = Path(tempfile.mkdtemp(prefix="turmfalke-shots-"))
+    server = subprocess.Popen([shutil.which("turmfalke") or "turmfalke", "--port", str(PORT), "--no-browser",
                                "--db", str(work / "demo.db")], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         status = wait_for_first_refresh()
