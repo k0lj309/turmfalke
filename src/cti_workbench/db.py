@@ -105,6 +105,15 @@ CREATE INDEX IF NOT EXISTS idx_alerts_created ON alerts(created);
 """
 
 
+def _put_meta(c: sqlite3.Connection, key: str, value: str) -> None:
+    """Write a meta value inside the caller's transaction."""
+    c.execute(
+        "INSERT INTO meta(key, value) VALUES(?, ?) "
+        "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        (key, value),
+    )
+
+
 class Database:
     """Thin wrapper around one sqlite3 connection shared across threads."""
 
@@ -188,11 +197,7 @@ class Database:
 
     def set_meta(self, key: str, value: str) -> None:
         with self.tx() as c:
-            c.execute(
-                "INSERT INTO meta(key, value) VALUES(?, ?) "
-                "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                (key, value),
-            )
+            _put_meta(c, key, value)
 
     # --- seed -------------------------------------------------------------
     def _dedupe_links(self) -> None:
@@ -216,7 +221,7 @@ class Database:
         with self.tx() as c:
             for old, new in mapping.items():
                 c.execute("UPDATE keyword_lists SET color = ? WHERE lower(color) = ?", (new, old))
-        self.set_meta("palette_v2", "1")
+            _put_meta(c, "palette_v2", "1")
 
     def _seed(self) -> None:
         if self.get_meta("seeded"):
@@ -233,5 +238,5 @@ class Database:
                     "INSERT INTO keyword_lists(name, color, priority, terms, position) VALUES(?,?,?,?,?)",
                     (name, color, prio, json.dumps(terms), pos),
                 )
-        self.set_meta("seeded", "1")
-        self.set_meta("palette_v2", "1")
+            _put_meta(c, "seeded", "1")
+            _put_meta(c, "palette_v2", "1")

@@ -264,6 +264,13 @@ def prune(db: Database, keep_days: int = 60) -> None:
     cutoff = (datetime.now(timezone.utc) - timedelta(days=keep_days)).isoformat()
     with db.tx() as c:
         c.execute("DELETE FROM articles WHERE published < ? AND starred = 0 AND note = ''", (cutoff,))
+        # Stories are complete from when collecting began, and never before the latest cutoff.
+        c.execute(
+            "INSERT INTO meta(key, value) VALUES('history_from', max(?, COALESCE("
+            " (SELECT MIN(fetched) FROM articles WHERE starred = 0 AND note = ''), ?)))"
+            " ON CONFLICT(key) DO UPDATE SET value = max(value, ?)",
+            (cutoff, now_iso(), cutoff),
+        )
 
 
 async def refresh_kev(db: Database, client: httpx.AsyncClient, max_age_hours: int = 12, curl: bool = True) -> None:

@@ -1,5 +1,5 @@
 // Watches tab: saved searches (left) and the alert inbox (right), plus the watch editor.
-import { h, $, api, ago, toast, icon, modal, closeModal } from "./util.js";
+import { h, $, api, ago, toast, icon, modal, closeModal, safeUrl } from "./util.js";
 import { countryName } from "./trends.js";
 import { queryBuilder, sentence } from "./querybuilder.js";
 
@@ -206,7 +206,7 @@ export function initWatches({ openArticle, openLookup, openEntity, categories, s
       ev.preventDefault();
       markRead();
       if (a.article) openArticle(a.ref);
-      else if (a.link) window.open(a.link, "_blank", "noopener,noreferrer");
+      else if (a.link) window.open(safeUrl(a.link), "_blank", "noopener,noreferrer");
     };
     const cve = a.ref.startsWith("kev:") ? a.ref.slice(4) : null;
     const info = a.info || {};

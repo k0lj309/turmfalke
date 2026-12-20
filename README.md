@@ -194,7 +194,7 @@ To avoid false matches:
 - **At most 3 stories per source** count for each name, so one source that posts every kernel advisory separately can't decide the trend.
 - The small bars show how many sources mentioned the name on each day of the period.
 - Ransomware leak posts don't count toward news trends; they're counted in the victim tracker.
-- **"Rising"/"new" badges** appear only once there is enough history to compare: two full periods of collected data. Until then Kestrel says when they start.
+- **"Rising"/"new" badges** appear only once there is enough history to compare: two full periods of collected data. Until then Kestrel says when they start. Articles must also be kept for two periods: the 90-day view needs "Keep articles for" (Admin → General) set to 180 days. Raising it does not bring back deleted articles, so the badges start two periods later.
 
 ### Feed health
 

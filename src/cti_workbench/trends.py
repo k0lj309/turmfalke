@@ -10,6 +10,7 @@ from . import ransomware
 from .db import Database
 from .entities import TYPE_LABELS
 from .catalog import DEFAULT
+from .settings import get_settings
 from .ioc import extract
 
 CVE_RE = re.compile(r"CVE-\d{4}-\d{4,7}", re.IGNORECASE)
@@ -102,11 +103,13 @@ def trends(db: Database, index: EntityIndex, kev: set[str], days: int = 7, top: 
     cur = Counter({k: n for k, n in cur.items() if not is_cve(k)})
     prev = Counter({k: n for k, n in prev.items() if not is_cve(k)})
 
-    # Feeds only hand out their latest items, so "the period before" is only
-    # meaningful once the app has been collecting for two full periods.
-    first_fetch = db.one("SELECT MIN(fetched) AS t FROM articles a JOIN feeds f ON f.id=a.feed_id WHERE f.enabled AND NOT a.starred AND a.note=''")["t"]
+    # Feeds only hand out their latest items and pruning drops old ones, so "the period
+    # before" is only meaningful once stories are complete for two full periods.
+    first_fetch = db.get_meta("history_from") or db.one(
+        "SELECT MIN(fetched) AS t FROM articles a JOIN feeds f ON f.id=a.feed_id WHERE f.enabled AND NOT a.starred AND a.note=''")["t"]
+    needs_retention = 2 * days if 2 * days > get_settings(db)["retention_days"] else None
     comparable_from = (datetime.fromisoformat(first_fetch) + timedelta(days=2 * days)) if first_fetch else now
-    comparable = bool(first_fetch) and comparable_from <= now
+    comparable = bool(first_fetch) and not needs_retention and comparable_from <= now
 
     day_keys = [(spark_start + timedelta(days=i)).isoformat() for i in range(spark_days)]
 
@@ -148,7 +151,7 @@ def trends(db: Database, index: EntityIndex, kev: set[str], days: int = 7, top: 
         "days": days, "spark_days": day_keys,
         "groups": [{"type": t, "label": TYPE_LABELS[t], "items": groups[t]} for t in TYPE_LABELS],
         "cves": cves, "movers": movers, "articles": article_count,
-        "comparable": comparable, "comparable_from": comparable_from.date().isoformat(), "per_source_cap": PER_SOURCE_CAP,
+        "comparable": comparable, "comparable_from": comparable_from.date().isoformat(), "needs_retention": needs_retention, "per_source_cap": PER_SOURCE_CAP,
     }
 
 

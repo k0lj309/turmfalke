@@ -130,3 +130,71 @@ def test_changed_defaults(client):
     assert client.post("/api/catalog/resolve", json={"discard":[]}).is_success
     assert not catalog.load(db).conflicts
     assert db.catalog.records["apt28"]["name"] == "Local name"
+
+
+def test_conflict_is_isolated(client):
+    db = client.app.state.db
+    held = {"aliases": ["APT28"]}
+    db.set_meta("catalog", json.dumps({"akira": held}))
+    db.catalog = catalog.load(db)
+    assert "akira" in db.catalog.conflicts
+    # Unrelated catalog writes keep working while the conflict waits.
+    assert client.post("/api/catalog", json={"id": "lockbit", "tags": ["Focus"]}).is_success
+    assert client.post("/api/catalog/organize", json={"action": "create", "name": "Focus"}).is_success
+    assert client.post("/api/catalog/preview", json={"id": "lockbit"}).is_success
+    # A held entity can't be reorganized by accident: that would drop the held change.
+    assert client.post("/api/catalog/organize", json={"action": "add", "name": "Focus", "field": "collections",
+                                                     "ids": ["akira"]}).status_code == 400
+    # The held change survives writes, restarts, exports and a round trip of the export.
+    assert "akira" in db.catalog.conflicts
+    assert json.loads(db.get_meta("catalog"))["akira"] == held
+    assert "akira" in catalog.load(db).conflicts
+    exported = client.get("/api/admin/export").json()
+    assert exported["catalog"]["akira"] == held and exported["catalog"]["lockbit"]["tags"] == ["Focus"]
+    assert client.post("/api/admin/import", json=exported).is_success
+    assert "akira" in db.catalog.conflicts
+    # Discarding it resolves the conflict for good.
+    assert client.post("/api/catalog/resolve", json={"discard": ["akira"]}).is_success
+    assert not db.catalog.conflicts and "akira" not in json.loads(db.get_meta("catalog"))
+    assert db.catalog.records["lockbit"]["tags"] == ["Focus"]
+
+
+def test_trend_badges_follow_retention(client):
+    from datetime import datetime, timedelta, timezone
+    from cti_workbench import fetcher
+    db = client.app.state.db
+    db.set_meta("history_from", (datetime.now(timezone.utc) - timedelta(days=61)).isoformat())
+    fetcher.prune(db, 60)
+    data = client.get("/api/trends?days=30").json()
+    assert data["comparable"] and data["needs_retention"] is None
+    data = client.get("/api/trends?days=90").json()
+    assert not data["comparable"] and data["needs_retention"] == 180
+    # Raising retention can't bring back pruned stories: badges wait for two periods after the last prune.
+    assert client.patch("/api/settings", json={"retention_days": 180}).is_success
+    data = client.get("/api/trends?days=90").json()
+    assert not data["comparable"] and data["needs_retention"] is None
+    assert data["comparable_from"] > datetime.now(timezone.utc).date().isoformat()
+
+
+def test_new_install_history_starts_at_first_refresh(client):
+    from cti_workbench import fetcher
+    db = client.app.state.db
+    fetcher.prune(db, 60)
+    assert not client.get("/api/trends?days=7").json()["comparable"]
+
+
+def test_interrupted_seed_does_not_duplicate_lists(tmp_path, monkeypatch):
+    from cti_workbench import db as dbmod
+    real = dbmod._put_meta
+
+    def stop_before_marker(c, key, value):
+        if key == "seeded":
+            raise RuntimeError("stopped")
+        real(c, key, value)
+
+    monkeypatch.setattr(dbmod, "_put_meta", stop_before_marker)
+    with pytest.raises(RuntimeError):
+        dbmod.Database(tmp_path / "w.db")
+    monkeypatch.setattr(dbmod, "_put_meta", real)
+    fresh = dbmod.Database(tmp_path / "w.db")
+    assert fresh.one("SELECT COUNT(*) AS n FROM keyword_lists")["n"] == len(dbmod.DEFAULT_KEYWORD_LISTS)

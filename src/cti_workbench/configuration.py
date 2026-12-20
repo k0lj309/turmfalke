@@ -27,7 +27,7 @@ def export_config(db) -> dict:
         for r in db.query("SELECT * FROM keyword_lists ORDER BY position, id")
     ]
     return {"app": "kestrel", "version": 1, "exported": fetcher.now_iso(), "settings": get_settings(db), "feeds": feeds,
-            "catalog": db.catalog.changes, "collections": db.catalog.names, "keyword_lists": lists, "watches": watches.export(db)}
+            "catalog": db.catalog.changes | db.catalog.held, "collections": db.catalog.names, "keyword_lists": lists, "watches": watches.export(db)}
 
 def apply_import(db, wake, body, preview):
     if body.get("app") not in ("kestrel", "cti-workbench"):
@@ -38,7 +38,8 @@ def apply_import(db, wake, body, preview):
             previous_interval = previous["refresh_minutes"]
             snapshot = db.catalog
             if "catalog" in body:
-                snapshot = catalog.save(c, snapshot.changes | body["catalog"], sorted(set(snapshot.names + catalog.strings(body.get("collections", [])))))
+                snapshot = catalog.save(c, snapshot.changes | body["catalog"], sorted(set(snapshot.names + catalog.strings(body.get("collections", [])))),
+                                        current=snapshot)
             result = _import_config(db, c, body, snapshot)
             incoming = body.get("catalog", {})
             result.update(

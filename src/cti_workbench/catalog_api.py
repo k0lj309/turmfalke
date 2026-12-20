@@ -49,11 +49,11 @@ def router(db, index):
     def resolve(body: dict):
         with db.catalog_transaction() as (c, pending):
             changes = db.catalog.changes.copy()
-            for eid in body.get("discard", []):
-                if eid in db.catalog.conflicts:
-                    changes.pop(eid, None)
+            discard = [eid for eid in body.get("discard", []) if eid in db.catalog.conflicts]
+            for eid in discard:
+                changes.pop(eid, None)
             try:
-                pending["catalog"] = catalog.save(c, changes, db.catalog.names, resolve=True)
+                pending["catalog"] = catalog.save(c, changes, db.catalog.names, resolve=True, current=db.catalog, drop=discard)
             except ValueError as exc:
                 raise HTTPException(400, str(exc))
         return {"ok": True}
@@ -93,7 +93,7 @@ def router(db, index):
             for eid in targets:
                 if eid in stats and snapshot.records[eid]["enabled"]:
                     stats[eid]["watches"].append(watch["name"])
-        return [r | stats[eid] | {"modified": eid in snapshot.changes}
+        return [r | stats[eid] | {"modified": eid in snapshot.changes or eid in snapshot.held}
                 for eid, r in snapshot.records.items()]
 
     @app.post("/api/catalog")
@@ -111,7 +111,7 @@ def router(db, index):
                     changes.pop(eid, None)
                 else:
                     changes[eid] = current.records.get(eid, {}) | body
-                updated = catalog.save(c, changes, current.names)
+                updated = catalog.save(c, changes, current.names, current=current, drop=[eid] if body.get("reset") else ())
                 pending["catalog"] = updated
             return updated.records[eid]
         except (ValueError, TypeError) as exc:
