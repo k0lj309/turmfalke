@@ -1,13 +1,13 @@
 <p align="center">
-  <img src="src/cti_workbench/static/logo.svg" width="112" height="112" alt="Kestrel logo: a K whose upper arm is a falcon wing">
+  <img src="src/cti_workbench/static/logo.svg" width="112" height="112" alt="Windhover logo: a hovering kestrel">
 </p>
 
-<h1 align="center">Kestrel</h1>
+<h1 align="center">Windhover</h1>
 
 <p align="center"><b>Personal threat-intel monitoring from public sources</b><br>
 News · Trends · Ransomware victims · Watches · Catalog</p>
 
-Which vulnerabilities affect the products you use? Which groups are targeting your sector? Kestrel brings security news, CERT advisories, research and ransomware claims into one local dashboard. Set up watches for your products, region and threat actors, then review the last 24 hours in one inbox.
+Which vulnerabilities affect the products you use? Which groups are targeting your sector? Windhover brings security news, CERT advisories, research and ransomware claims into one local dashboard. Set up watches for your products, region and threat actors, then review the last 24 hours in one inbox.
 
 - Uses **public sources only**. No account, no API key, no connection to commercial TI platforms.
 - Runs **locally on your Mac** (`127.0.0.1`) or **in your own homelab**, reachable only through your private Tailscale network.
@@ -32,7 +32,7 @@ Which vulnerabilities affect the products you use? Which groups are targeting yo
 
 ## What it does
 
-Kestrel has four tabs: **News**, **Trends**, **Watches** and **Catalog**. **Settings** open from the gear icon at the top right.
+Windhover has four tabs: **News**, **Trends**, **Watches** and **Catalog**. **Settings** open from the gear icon at the top right.
 
 **News**: about 35 feeds in one list, sorted by priority.
 - Sources: news sites (BleepingComputer, The Record, heise Security …), CERTs (CISA, CERT-Bund, CERT.at, NCSC UK, SANS ISC) and research blogs (Unit 42, Talos, Google Threat Intelligence, Microsoft, CrowdStrike, Sekoia …).
@@ -46,15 +46,13 @@ Kestrel has four tabs: **News**, **Trends**, **Watches** and **Catalog**. **Sett
 - **What's trending**: which actors, malware, ransomware groups, vendors and CVEs come up most in the last 7, 14, 30 or 90 days, with a bar per day and, once there is enough history, "rising"/"new" badges. CVEs carry the product they affect (from the KEV catalog, otherwise the product the stories name most) and their EPSS score. Switch to **Heatmap** for one grid of the most-named names × days: darker means more stories that day, so waves and one-day spikes stand out. Click a name for its **profile**: aliases, origin, MITRE link, every story, names often mentioned alongside it and, on request, ATT&CK techniques and indicators from the full reports.
 - **Ransomware victims**: victims from leak sites (data from ransomware.live), filtered by your countries (default: DE, AT, CH), sector and group.
 
-| What's trending | Ransomware victims |
-|---|---|
-| ![Trends](docs/screenshots/trends.png) | ![Ransomware victims](docs/screenshots/ransomware.png) |
+![What's trending](docs/screenshots/trends.png)
 
 **Watches**: saved searches that alert you, with one inbox for all matches. See [What an alert looks like](#what-an-alert-looks-like).
 
 ![Alert inbox with matches from several watches](docs/screenshots/watches-inbox.png)
 
-**Catalog** lets you search threat actors, malware, ransomware groups and vendors or products by name or alias. Filter by type, tag or collection. Article counts cover the last 30 days of enabled news feeds and exclude the ransomware tracker. The table starts with the most mentioned entities. Click a heading to sort, or use the sort menu on small screens. Kestrel remembers the sidebar filter, tag and sort order in your browser. Select a row to see its aliases, collections, watches and recent stories. Choose **Profile** for the full history.
+**Catalog** lets you search threat actors, malware, ransomware groups and vendors or products by name or alias. Filter by type, tag or collection. Article counts cover the last 30 days of enabled news feeds and exclude the ransomware tracker. The table starts with the most mentioned entities. Click a heading to sort, or use the sort menu on small screens. Windhover remembers the sidebar filter, tag and sort order in your browser. Select a row to see its aliases, collections, watches and recent stories. Choose **Profile** for the full history.
 
 - **Watches** counts active entity and builder watches that include a positive entity, type or collection condition. Additional conditions still apply. Text searches and exclusions are outside this count.
 - Use **New collection** to create an empty collection. Select rows to add or remove tags and memberships together. Renaming a collection updates saved references. **Watch collection** follows changing membership. **Watch selected** uses the current selection of up to 40 entities.
@@ -78,14 +76,14 @@ Kestrel has four tabs: **News**, **Trends**, **Watches** and **Catalog**. **Sett
 You need [uv](https://docs.astral.sh/uv/). uv installs Python 3.11 or newer by itself.
 
 ```bash
-git clone https://github.com/k0lj309/kestrel.git
-cd kestrel
-uv run kestrel          # opens http://127.0.0.1:8765
+git clone https://github.com/k0lj309/windhover.git
+cd windhover
+uv run windhover          # opens http://127.0.0.1:8765
 ```
 
-The first fetch of all feeds takes about 30 seconds. After that Kestrel fetches every 20 minutes while it runs (Settings → General).
+The first fetch of all feeds takes about 30 seconds. After that Windhover fetches every 20 minutes while it runs (Settings → General).
 
-Options: `--port 8765`, `--no-browser`, `--db path/to/file.db`, `--refresh-minutes N`. The old command `cti-workbench` still works.
+Options: `--port 8765`, `--no-browser`, `--db path/to/file.db`, `--refresh-minutes N`. The old commands `kestrel` and `cti-workbench` still work.
 
 ### Your first watch
 
@@ -107,7 +105,7 @@ Each alert shows:
 
 A yellow dot means unread. Clicking an alert opens the article in the News tab, the leak post or the CVE lookup, and marks it read. The check mark marks it read without opening it.
 
-With the **bell** in the top right turned on, you also get a **desktop notification** from the browser. Its title is the alert's title, followed by "Watch: ‹name› · ‹source›". Clicking it opens the Watches tab. This works while Kestrel is open in a browser tab. There are deliberately no push notifications to the phone; there you see the count on the tab when you open the app.
+With the **bell** in the top right turned on, you also get a **desktop notification** from the browser. Its title is the alert's title, followed by "Watch: ‹name› · ‹source›". Clicking it opens the Watches tab. This works while Windhover is open in a browser tab. There are deliberately no push notifications to the phone; there you see the count on the tab when you open the app.
 
 | On the iPhone | Creating and testing a watch |
 |---|---|
@@ -164,9 +162,9 @@ flowchart LR
     F --> G[Backup<br/>once a day]
 ```
 
-1. **Feeds**: up to 8 at a time. Kestrel sends `If-None-Match` / `If-Modified-Since`, so unchanged feeds transfer nothing. Each article is stored once, unique per feed and link. An entry without a date gets the time it was first fetched.
-2. **KEV**: the full KEV catalog from CISA (JSON) is loaded at most every 12 hours. Kestrel records when each CVE first appeared.
-3. **Ransomware**: the newest victims on every fetch, plus the current month's list every 12 hours. Here too Kestrel records when each victim first appeared.
+1. **Feeds**: up to 8 at a time. Windhover sends `If-None-Match` / `If-Modified-Since`, so unchanged feeds transfer nothing. Each article is stored once, unique per feed and link. An entry without a date gets the time it was first fetched.
+2. **KEV**: the full KEV catalog from CISA (JSON) is loaded at most every 12 hours. Windhover records when each CVE first appeared.
+3. **Ransomware**: the newest victims on every fetch, plus the current month's list every 12 hours. Here too Windhover records when each victim first appeared.
 4. **Full text**: when an active watch requests full text: the pages of the new articles are read, at most 60 per fetch, 4 at a time, each page once (a page that can't be read isn't tried again). Unrestricted full-text searches skip the ransomware feed by default.
 5. **Watches**: each active watch looks only at what arrived since its last run, and every match enters the inbox once. The very first KEV download and articles older than a week never alert. A new watch won't flood you with old items.
 6. **Backup**: once a day (see [Backups](#backups)).
@@ -202,11 +200,11 @@ To avoid false matches:
 
 ### How trends are counted
 
-- Kestrel counts stories that name something in the headline or summary.
+- Windhover counts stories that name something in the headline or summary.
 - **At most 3 stories per source** count for each name, so one source that posts every kernel advisory separately can't decide the trend.
 - The small bars show how many sources mentioned the name on each day of the period.
 - Ransomware leak posts don't count toward news trends; they're counted in the victim tracker.
-- **"Rising"/"new" badges** appear only once there is enough history to compare: two full periods of collected data. Until then Kestrel says when they start. Articles must also be kept for two periods: the 90-day view needs "Keep articles for" (Settings → General) set to 180 days. Raising it does not bring back deleted articles, so the badges start two periods later.
+- **"Rising"/"new" badges** appear only once there is enough history to compare: two full periods of collected data. Until then Windhover says when they start. Articles must also be kept for two periods: the 90-day view needs "Keep articles for" (Settings → General) set to 180 days. Raising it does not bring back deleted articles, so the badges start two periods later.
 
 ### Feed health
 
@@ -230,11 +228,11 @@ How often a feed "usually" posts comes from the dates of its own stories over th
 
 ## Transparency: what data goes where
 
-Kestrel sends **nothing** to vendors, analytics services or its developer. There are no accounts and no telemetry. It makes outbound connections only in these cases:
+Windhover sends **nothing** to vendors, analytics services or its developer. There are no accounts and no telemetry. It makes outbound connections only in these cases:
 
 | Destination | When | What is sent |
 |---|---|---|
-| The feeds (list under Settings → Feeds) | on every fetch | a plain request for the feed address. User-Agent: `kestrel/0.1 (personal RSS reader)`. No cookies. If a site refuses with HTTP 403, Kestrel retries once with `curl`; some sites (e.g. cisa.gov) block Python's network library but not curl. That sidesteps the site's filter, so it can be turned off under Settings → General ("Retry blocked feeds with curl"), and it is never used for article pages. |
+| The feeds (list under Settings → Feeds) | on every fetch | a plain request for the feed address. User-Agent: `windhover/0.1 (personal RSS reader)`. No cookies. If a site refuses with HTTP 403, Windhover retries once with `curl`; some sites (e.g. cisa.gov) block Python's network library but not curl. That sidesteps the site's filter, so it can be turned off under Settings → General ("Retry blocked feeds with curl"), and it is never used for article pages. |
 | CISA (`cisa.gov`) | at most every 12 hours | a request for the public KEV catalog |
 | ransomware.live (`api.ransomware.live`) | on every fetch, plus the monthly list every 12 hours | requests for public victim lists |
 | FIRST EPSS (`api.first.org`) | when you open an article that names CVEs, or the Trends tab lists CVEs; cached for 24 hours | **only the CVE IDs**, e.g. `CVE-2026-1234` |
@@ -242,7 +240,7 @@ Kestrel sends **nothing** to vendors, analytics services or its developer. There
 | Lookup services (VirusTotal, Shodan, urlscan …) | **only when you click a link** | the indicator is part of the link your browser opens |
 | Tailscale | only with phone access or the homelab | connects your devices to each other. Content is end-to-end encrypted (WireGuard); Tailscale can't see it. |
 
-What you paste into the indicator lookup **stays local**. It leaves your machine only when you click a lookup link. When you open a link from Kestrel, the target site doesn't learn where you came from: Kestrel sends `Referrer-Policy: no-referrer`.
+What you paste into the indicator lookup **stays local**. It leaves your machine only when you click a lookup link. When you open a link from Windhover, the target site doesn't learn where you came from: Windhover sends `Referrer-Policy: no-referrer`.
 
 ### What is stored
 
@@ -267,8 +265,8 @@ The `data/` folder is excluded from git (`.gitignore`), so your data never ends 
 - **Sign-in with a token**: every device except the Mac itself signs in once with a token (192 random bits) and gets an `HttpOnly` / `SameSite=Strict` cookie. Wrong attempts are delayed by one second. In the homelab every device has to sign in. "Sign out all devices" creates a new token.
 - **Protection from other websites**: other sites open in your browser can't change anything, because writes need a custom header (`X-CTIWB`), and unknown host names are rejected (protection against DNS rebinding).
 - **Feed content is never inserted as HTML**, only shown as text. On top of that: a strict Content Security Policy, `X-Frame-Options: DENY` and `nosniff`.
-- **Blocked stays blocked for articles**: when a site refuses automated visits to its article pages, Kestrel accepts that and doesn't try another way.
-- **No access to your own network**: full-text fetches only go to public addresses. A link in a feed can't reach your router, your NAS or Kestrel itself, not even through redirects.
+- **Blocked stays blocked for articles**: when a site refuses automated visits to its article pages, Windhover accepts that and doesn't try another way.
+- **No access to your own network**: full-text fetches only go to public addresses. A link in a feed can't reach your router, your NAS or Windhover itself, not even through redirects.
 
 ## Limits
 
@@ -276,11 +274,11 @@ So you know what you can rely on and what you can't:
 
 - **Headline and summary only**: recognition, trends and keyword lists see what the feed delivers, usually a short teaser. Anything that appears only deep in the article is missed, unless a watch reads the full story or you fetch it with `E`.
 - **Full text is a best effort**: some sites block automated visits or load the story with JavaScript; then the watch only sees the teaser. Pages that name many actors in passing (overviews, "how to" guides) can match too.
-- **The name catalog is curated**: Kestrel recognises groups listed in the built-in catalog or added locally through Catalog. Generic words like "Russian" or "China-nexus" are deliberately not mapped to an actor.
+- **The name catalog is curated**: Windhover recognises groups listed in the built-in catalog or added locally through Catalog. Generic words like "Russian" or "China-nexus" are deliberately not mapped to an actor.
 - **Ransomware data is criminals' claims**: it comes from leak sites (via ransomware.live). It isn't verified and can be duplicated, wrong or late.
 - **Trends need history**: there are no comparison figures in the first weeks.
-- **Alerts only while Kestrel runs**: watches are checked on every fetch, so only while the app is running. Desktop notifications need an open browser tab. There are no push notifications to the phone.
-- **A supplement, not a replacement**: Kestrel doesn't replace a commercial threat-intelligence platform. It's a fast, private overview of public sources.
+- **Alerts only while Windhover runs**: watches are checked on every fetch, so only while the app is running. Desktop notifications need an open browser tab. There are no push notifications to the phone.
+- **A supplement, not a replacement**: Windhover doesn't replace a commercial threat-intelligence platform. It's a fast, private overview of public sources.
 
 ## Using it
 
@@ -321,21 +319,21 @@ The layout adapts:
 - **iPhone**: tabs at the bottom, filters in a drawer, articles full screen with a Back button.
 - **iPad** (portrait, landscape and Split View): list and article side by side, profiles slide in from the right. With a keyboard all shortcuts work.
 
-**When Kestrel runs on your Mac:**
+**When Windhover runs on your Mac:**
 1. Install Tailscale on the Mac and on the iPhone/iPad, and sign in with the same account.
 2. On the Mac, open Settings → **Phone access** and turn on "Allow phone access".
 3. Scan the QR code with the device's camera. That signs the device in.
-4. In Safari, tap **Share → Add to Home Screen**. The icon then opens Kestrel like a regular app.
+4. In Safari, tap **Share → Add to Home Screen**. The icon then opens Windhover like a regular app.
 
-The Mac has to be awake and Kestrel running. For 24/7 use there's the homelab setup.
+The Mac has to be awake and Windhover running. For 24/7 use there's the homelab setup.
 
 ## Homelab (Docker + Tailscale)
 
-This runs Kestrel around the clock on a server at home, at `https://kestrel.<your-tailnet>.ts.net` with a real HTTPS certificate. **No port is opened** on your home network.
+This runs Windhover around the clock on a server at home, at `https://windhover.<your-tailnet>.ts.net` with a real HTTPS certificate. **No port is opened** on your home network.
 
 `compose.yaml` starts two containers:
-- **tailscale**: puts Kestrel on your Tailscale network and provides the HTTPS certificate.
-- **app**: Kestrel itself, inside the Tailscale container's network. It is reachable only through Tailscale.
+- **tailscale**: puts Windhover on your Tailscale network and provides the HTTPS certificate.
+- **app**: Windhover itself, inside the Tailscale container's network. It is reachable only through Tailscale.
 
 In this **server mode** every device signs in once with the token, including requests that look local.
 
@@ -346,32 +344,32 @@ In this **server mode** every device signs in once with the token, including req
 **On the server:**
 
 ```bash
-git clone https://github.com/k0lj309/kestrel.git
-cd kestrel
+git clone https://github.com/k0lj309/windhover.git
+cd windhover
 mkdir -p data                 # owned by your user (PUID/PGID in .env)
 cp .env.example .env          # put the auth key in TS_AUTHKEY, set TZ and PUID/PGID (`id`)
 docker compose up -d --build
 docker compose logs app       # on first start this shows the sign-in link /auth?token=…
 ```
 
-The repository is private: for `git clone` on the server you need GitHub access there, e.g. `gh auth login` or a deploy key.
+For a private fork, `git clone` on the server needs GitHub access there, e.g. `gh auth login` or a deploy key.
 
-Open `https://kestrel.<your-tailnet>.ts.net/auth?token=…` on your Mac. The first HTTPS request can take a few seconds while the certificate is issued. Afterwards Settings → **Devices & sign-in** shows a QR code for your iPhone and iPad. In the Tailscale console you can set "Disable key expiry" on the `kestrel` machine so it doesn't drop off the network.
+Open `https://windhover.<your-tailnet>.ts.net/auth?token=…` on your Mac. The first HTTPS request can take a few seconds while the certificate is issued. Afterwards Settings → **Devices & sign-in** shows a QR code for your iPhone and iPad. In the Tailscale console you can set "Disable key expiry" on the `windhover` machine so it doesn't drop off the network.
 
 **Bring your data from the Mac**: in the Mac app, Settings → Data & backup → **Back up now**. Then copy the newest `data/backups/workbench-DATE.db` to the server as `data/workbench.db`, *before* the first `docker compose up`. Keyword lists, watches, read/starred, notes, settings and the ransomware history come along. Then quit the Mac app so only one copy fetches feeds.
 
 **Day to day:**
 - **Update**: `git pull && docker compose up -d --build`
-- **Lost the token**: `docker compose exec app kestrel --print-token --db /data/workbench.db`
-- **Sign out every device**: Settings → Devices & sign-in, or `docker compose exec app kestrel --new-token --db /data/workbench.db`
-- **Allow only one host name** (optional): `CTIWB_ALLOWED_HOSTS=kestrel.<your-tailnet>.ts.net` in the app container's environment.
+- **Lost the token**: `docker compose exec app windhover --print-token --db /data/workbench.db`
+- **Sign out every device**: Settings → Devices & sign-in, or `docker compose exec app windhover --new-token --db /data/workbench.db`
+- **Allow only one host name** (optional): `CTIWB_ALLOWED_HOSTS=windhover.<your-tailnet>.ts.net` in the app container's environment.
 - **Backups**: include `data/` in your homelab backup.
 
 ## Backups
 
-- **Automatic**: once a day Kestrel copies the database and configuration to `data/backups/` and keeps the last 14 days. If the folder is empty, for example after a move, it backs up right away.
+- **Automatic**: once a day Windhover copies the database and configuration to `data/backups/` and keeps the last 14 days. If the folder is empty, for example after a move, it backs up right away.
 - **Manual**: Settings → Data & backup → **Back up now**.
-- **Restore**: first verify the backup under Settings → Data & backup. Quit Kestrel and move `data/workbench.db` together with its `-wal` and `-shm` files to a safe folder. Copy the verified `workbench-DATE.db` to `data/workbench.db`, start Kestrel and check the article and watch counts.
+- **Restore**: first verify the backup under Settings → Data & backup. Quit Windhover and move `data/workbench.db` together with its `-wal` and `-shm` files to a safe folder. Copy the verified `workbench-DATE.db` to `data/workbench.db`, start Windhover and check the article and watch counts.
 - **Export / import**: Settings → Data & backup saves settings, feeds, keyword lists and watches as JSON, without articles. Imports match keyword lists by name and translate exported IDs for builder watches. A referenced list cannot be removed while a watch uses it, even when paused. Settings, feeds, lists and watches are committed together. An invalid watch, ambiguous list name or missing mapping cancels the import. The import reports skipped feeds and lists each skipped watch with the same name and kind as an existing one. Older exports without list IDs need a fresh export if they contain list-based watches.
 
 ## Project layout and development

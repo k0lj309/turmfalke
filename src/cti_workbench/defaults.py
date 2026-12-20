@@ -54,7 +54,7 @@ HIGH, MEDIUM, LOW = 3, 2, 1
 DEFAULT_KEYWORD_LISTS: list[tuple[str, str, int, list[str]]] = [
     (
         "Actively exploited",
-        "#d22a2f",
+        "#e5484d",
         HIGH,
         [
             "zero-day", "0-day", "zeroday", "actively exploited", "exploited in the wild",
@@ -64,7 +64,7 @@ DEFAULT_KEYWORD_LISTS: list[tuple[str, str, int, list[str]]] = [
     ),
     (
         "My tech stack (edit me)",
-        "#f25607",
+        "#e0772f",
         HIGH,
         [
             "Fortinet", "FortiGate", "FortiOS", "Palo Alto", "PAN-OS", "GlobalProtect",
@@ -74,7 +74,7 @@ DEFAULT_KEYWORD_LISTS: list[tuple[str, str, int, list[str]]] = [
     ),
     (
         "Germany / DACH",
-        "#ffc81f",
+        "#f2b43d",
         MEDIUM,
         [
             "Germany", "German", "Deutschland", "DACH", "Austria", "Switzerland",
@@ -83,7 +83,7 @@ DEFAULT_KEYWORD_LISTS: list[tuple[str, str, int, list[str]]] = [
     ),
     (
         "Ransomware",
-        "#850aff",
+        "#8e4ec6",
         MEDIUM,
         [
             "ransomware", "lockbit*", "akira", "qilin", "black basta", "blackbasta", "play ransomware",
@@ -93,7 +93,7 @@ DEFAULT_KEYWORD_LISTS: list[tuple[str, str, int, list[str]]] = [
     ),
     (
         "State-sponsored actors",
-        "#3d8bfd",
+        "#5a7cf0",
         MEDIUM,
         [
             "APT28", "APT29", "Sandworm", "Fancy Bear", "Cozy Bear", "Midnight Blizzard",
@@ -114,7 +114,7 @@ DEFAULT_KEYWORD_LISTS: list[tuple[str, str, int, list[str]]] = [
     ),
     (
         "My sector (edit me)",
-        "#84b83a",
+        "#46a758",
         LOW,
         ["manufacturing", "automotive", "supply chain", "critical infrastructure"],
     ),

@@ -8,7 +8,7 @@ function svg(tag, attrs = {}, ...children) {
   for (const c of children.flat()) if (c) el.append(c);
   return el;
 }
-const COLORS = ["#ffc81f", "#f25607", "#d22a2f", "#850aff", "#3d8bfd", "#14b8a6", "#777470"];
+const COLORS = ["#f2b43d", "#e0772f", "#e5484d", "#8e4ec6", "#5a7cf0", "#14b8a6", "#7a828e"];
 const regionNames = typeof Intl.DisplayNames === "function" ? new Intl.DisplayNames(["en"], { type: "region" }) : null;
 // Country as a small code badge (no flag emoji: they render differently on every system)
 export const flag = (cc) => h("span", { class: "cc", title: countryName(cc) }, cc && /^[A-Z]{2}$/.test(cc) ? cc : "–");

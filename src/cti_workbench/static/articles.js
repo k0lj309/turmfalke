@@ -3,7 +3,7 @@ import { h, icon, fmtDate, ago, tag, escapeRe } from "./util.js";
 export function articleRowRenderer(state, select, toggleStar) {
   return function rowFor(it, idx) {
     const top = it.matches[0];
-    const barColor = it.kev.length ? "#d22a2f" : top ? top.color : "transparent";
+    const barColor = it.kev.length ? "#e5484d" : top ? top.color : "transparent";
     const star = h("button", { class: "star" + (it.starred ? " on" : ""), title: "Star (S)", onclick: (e) => { e.stopPropagation(); toggleStar(idx); } }, icon("star"));
     return h("li", { class: `art${it.read ? " read" : ""}${idx === state.sel ? " sel" : ""}`, "data-idx": idx, onclick: () => select(idx) },
       h("div", { class: "bar", style: `background:${barColor}` }),

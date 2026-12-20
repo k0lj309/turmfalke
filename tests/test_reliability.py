@@ -218,3 +218,20 @@ def test_recent_alerts_count_unique_items_across_pages(client):
     scoped = client.get(f"/api/alerts?recent=true&watch={ids[0]}").json()
     assert scoped["briefing"] == {"news": 1, "kev": 1}
     assert len(scoped["items"]) == 2
+
+
+def test_old_list_colours_move_to_current_palette(tmp_path):
+    from cti_workbench import db as dbmod
+    first = dbmod.Database(tmp_path / "p.db")
+    with first.tx() as c:
+        c.execute("UPDATE keyword_lists SET color = '#FFC81F' WHERE id = (SELECT MIN(id) FROM keyword_lists)")
+        c.execute("DELETE FROM meta WHERE key = 'palette_v3'")
+    again = dbmod.Database(tmp_path / "p.db")
+    assert again.one("SELECT color FROM keyword_lists ORDER BY id LIMIT 1")["color"] == "#f2b43d"
+    assert again.get_meta("palette_v3") == "1"
+
+
+def test_export_uses_new_name_and_old_exports_still_import(client):
+    exported = client.get("/api/admin/export").json()
+    assert exported["app"] == "windhover"
+    assert client.post("/api/admin/import/preview", json=exported | {"app": "kestrel"}).is_success

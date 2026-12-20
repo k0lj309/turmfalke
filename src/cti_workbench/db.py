@@ -105,6 +105,15 @@ CREATE INDEX IF NOT EXISTS idx_alerts_created ON alerts(created);
 """
 
 
+# Earlier default list colours -> current palette; each step runs once per database.
+PALETTE_MIGRATIONS = [
+    ("palette_v2", {"#ef4444": "#e5484d", "#f97316": "#e0772f", "#eab308": "#f2b43d",
+                    "#a855f7": "#8e4ec6", "#3b82f6": "#5a7cf0", "#22c55e": "#46a758"}),
+    ("palette_v3", {"#d22a2f": "#e5484d", "#f25607": "#e0772f", "#ffc81f": "#f2b43d",
+                    "#850aff": "#8e4ec6", "#3d8bfd": "#5a7cf0", "#84b83a": "#46a758"}),
+]
+
+
 def _put_meta(c: sqlite3.Connection, key: str, value: str) -> None:
     """Write a meta value inside the caller's transaction."""
     c.execute(
@@ -214,14 +223,14 @@ class Database:
             c.execute("CREATE UNIQUE INDEX idx_articles_feed_link ON articles(feed_id, link)")
 
     def _migrate_palette(self) -> None:
-        if self.get_meta("palette_v2"):
-            return
-        mapping = {"#ef4444": "#d22a2f", "#f97316": "#f25607", "#eab308": "#ffc81f",
-                   "#a855f7": "#850aff", "#3b82f6": "#3d8bfd", "#22c55e": "#84b83a"}
-        with self.tx() as c:
-            for old, new in mapping.items():
-                c.execute("UPDATE keyword_lists SET color = ? WHERE lower(color) = ?", (new, old))
-            _put_meta(c, "palette_v2", "1")
+        """Move keyword lists that still use an earlier default colour to the current palette."""
+        for key, mapping in PALETTE_MIGRATIONS:
+            if self.get_meta(key):
+                continue
+            with self.tx() as c:
+                for old, new in mapping.items():
+                    c.execute("UPDATE keyword_lists SET color = ? WHERE lower(color) = ?", (new, old))
+                _put_meta(c, key, "1")
 
     def _seed(self) -> None:
         if self.get_meta("seeded"):
@@ -239,4 +248,5 @@ class Database:
                     (name, color, prio, json.dumps(terms), pos),
                 )
             _put_meta(c, "seeded", "1")
-            _put_meta(c, "palette_v2", "1")
+            for key, _ in PALETTE_MIGRATIONS:
+                _put_meta(c, key, "1")

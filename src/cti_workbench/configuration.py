@@ -26,12 +26,12 @@ def export_config(db) -> dict:
         {"id": r["id"], "name": r["name"], "color": r["color"], "priority": r["priority"], "terms": json.loads(r["terms"]), "enabled": bool(r["enabled"])}
         for r in db.query("SELECT * FROM keyword_lists ORDER BY position, id")
     ]
-    return {"app": "kestrel", "version": 1, "exported": fetcher.now_iso(), "settings": get_settings(db), "feeds": feeds,
+    return {"app": "windhover", "version": 1, "exported": fetcher.now_iso(), "settings": get_settings(db), "feeds": feeds,
             "catalog": db.catalog.changes | db.catalog.held, "collections": db.catalog.names, "keyword_lists": lists, "watches": watches.export(db)}
 
 def apply_import(db, wake, body, preview):
-    if body.get("app") not in ("kestrel", "cti-workbench"):
-        raise HTTPException(400, "This is not a Kestrel config export")
+    if body.get("app") not in ("windhover", "kestrel", "cti-workbench"):
+        raise HTTPException(400, "This is not a Windhover config export")
     try:
         with db.catalog_transaction() as (c, pending):
             previous = get_settings(db)
@@ -95,7 +95,7 @@ def _import_config(db, c, body, snapshot):
         name = str(kl.get("name", "")).strip()[:80]
         if not name:
             continue
-        vals = (str(kl.get("color") or "#ffc81f")[:20], max(1, min(3, int(kl.get("priority") or 2))),
+        vals = (str(kl.get("color") or "#f2b43d")[:20], max(1, min(3, int(kl.get("priority") or 2))),
                 json.dumps(_terms(kl.get("terms"))), int(bool(kl.get("enabled", True))))
         if name.lower() in existing:
             c.execute("UPDATE keyword_lists SET color=?, priority=?, terms=?, enabled=? WHERE id=?", (*vals, existing[name.lower()]))

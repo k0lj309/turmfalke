@@ -111,4 +111,4 @@ class RemoteListener:
 def qr_data_uri(text: str) -> str:
     import segno
 
-    return segno.make(text, error="m").svg_data_uri(scale=6, dark="#141413", light="#ffffff", border=3)
+    return segno.make(text, error="m").svg_data_uri(scale=6, dark="#111418", light="#ffffff", border=3)
