@@ -23,7 +23,7 @@ cti-workbench = "cti_workbench.main:run"
 browser = [
     "playwright>=1.66.1",
 ]
-dev = ["pytest>=8.3"]
+dev = ["pytest>=8.3", "httpx2>=2.18"]  # httpx2: what starlette's TestClient now expects
 
 [build-system]
 requires = ["hatchling"]
