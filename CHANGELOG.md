@@ -4,6 +4,9 @@ All notable changes to Turmfalke. Versions follow [Semantic Versioning](https://
 
 ## Unreleased
 
+- `compose.host-tailscale.yaml` and a README section for servers that already run Tailscale: no extra Tailscale device, HTTPS through `tailscale serve`.
+- README: one "Signing in" section explaining where to find the access token.
+
 ## 0.1.0 – 2026-12-20
 
 First public release.

@@ -335,6 +335,8 @@ Your computer has to be awake and Turmfalke running. For 24/7 use there's the ho
 
 This runs Turmfalke around the clock on a server at home, at `https://turmfalke.<your-tailnet>.ts.net` with a real HTTPS certificate. **No port is opened** on your home network.
 
+Server already on your Tailscale network? See [Tailscale already runs on the server](#tailscale-already-runs-on-the-server) for a setup without a second Tailscale device.
+
 `compose.yaml` starts two containers:
 - **tailscale**: puts Turmfalke on your Tailscale network and provides the HTTPS certificate.
 - **app**: Turmfalke itself, inside the Tailscale container's network. It is reachable only through Tailscale.
@@ -364,10 +366,32 @@ Open `https://turmfalke.<your-tailnet>.ts.net/auth?token=…` on your computer. 
 
 **Day to day:**
 - **Update**: `git pull && docker compose up -d --build`
-- **Lost the token**: `docker compose exec app turmfalke --print-token --db /data/workbench.db`
-- **Sign out every device**: Settings → Devices & sign-in, or `docker compose exec app turmfalke --new-token --db /data/workbench.db`
 - **Allow only one host name** (optional): `CTIWB_ALLOWED_HOSTS=turmfalke.<your-tailnet>.ts.net` in the app container's environment.
 - **Backups**: include `data/` in your homelab backup.
+
+### Signing in
+
+Every device signs in once with the access token; afterwards the browser stays signed in.
+- **First start**: `docker compose logs app` shows the link `…/auth?token=…`. Open it, or paste the token on the sign-in page.
+- **Lost it**: `docker compose exec app turmfalke --print-token --db /data/workbench.db` prints it again.
+- **More devices**: Settings → Devices & sign-in shows the link and a QR code for your phone.
+- **Leaked**: "Sign out all devices" there, or `docker compose exec app turmfalke --new-token --db /data/workbench.db`, creates a new token and signs every device out.
+
+### Tailscale already runs on the server
+
+If the server is already on your Tailscale network, skip the Tailscale container and let the server's own Tailscale publish Turmfalke. No extra device appears in your tailnet. Use [`compose.host-tailscale.yaml`](compose.host-tailscale.yaml): the app listens only on `127.0.0.1:8765` of the server.
+
+```bash
+git clone https://github.com/k0lj309/turmfalke.git
+cd turmfalke
+mkdir -p data
+cp .env.example .env          # set TZ and PUID/PGID; TS_AUTHKEY isn't needed
+echo "COMPOSE_FILE=compose.host-tailscale.yaml" >> .env   # so plain `docker compose` uses it
+docker compose up -d --build
+sudo tailscale serve --bg --https=443 http://127.0.0.1:8765
+```
+
+Turmfalke is then at `https://<server>.<your-tailnet>.ts.net`. If `tailscale serve` prints "Serve is not enabled on your tailnet", open the link it shows, confirm, and run the command again. The first request takes up to half a minute while the certificate is issued. `tailscale serve --bg` survives reboots; `tailscale serve --https=443 off` removes it. Sign in as described above; updates work the same way.
 
 ## Backups
 

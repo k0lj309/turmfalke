@@ -1,0 +1,18 @@
+# Turmfalke on a server that already runs Tailscale: no extra Tailscale device.
+# The app listens only on this server; the host's Tailscale publishes it with HTTPS:
+#   docker compose -f compose.host-tailscale.yaml up -d --build
+#   sudo tailscale serve --bg --https=443 http://127.0.0.1:8765
+# Then open https://<server>.<your-tailnet>.ts.net. See README, "Tailscale already runs on the server".
+services:
+  app:
+    build: .
+    image: turmfalke:latest
+    ports:
+      - "127.0.0.1:8765:8765"                # this server only; never your home network
+    user: "${PUID:-1000}:${PGID:-1000}"
+    environment:
+      - TZ=${TZ:-Europe/Berlin}
+      - CTIWB_ALLOWED_HOSTS=${CTIWB_ALLOWED_HOSTS:-}   # optional, e.g. myserver.tail1234.ts.net
+    volumes:
+      - ./data:/data                         # database, backups/ (keep 14 days): include in your homelab backup
+    restart: unless-stopped
