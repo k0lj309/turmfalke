@@ -3,6 +3,8 @@ name = "windhover"
 version = "0.1.0"
 description = "Windhover: personal threat-intel monitoring with news, trends and watches from public sources"
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.11"
 dependencies = [
     "fastapi>=0.115",

@@ -406,4 +406,8 @@ uv run --group browser playwright install chromium
 uv run --group browser pytest browser_tests
 ```
 
-The screenshots and the GIF in `docs/screenshots/` show real public reports from the feeds. The watches in them are examples.
+The screenshots and the GIF in `docs/screenshots/` show real public reports from the feeds. The watches in them are examples. `uv run --group browser python scripts/screenshots.py` records them again from a fresh demo instance (needs network access and ffmpeg), and `scripts/render_icons.py` renders the app icons from `static/logo.svg`.
+
+## License
+
+[MIT](LICENSE). Ransomware victim data comes from [ransomware.live](https://www.ransomware.live/) and is subject to its terms; credit the source and ask its owner before any commercial use.
