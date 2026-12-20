@@ -88,9 +88,10 @@
       <div class="seg" id="sort" role="group" aria-label="Sort">
         <button data-v="priority" title="Most important first">Priority</button><button data-v="newest" title="Newest first">Newest</button>
       </div>
-      <span class="spacer"></span>
-      <label class="switch" title="Only unread (U)"><input type="checkbox" id="unread"><span></span>Unread</label>
-      <label class="switch" title="Fold the same story from several sites into one row"><input type="checkbox" id="group" checked><span></span>Group</label>
+      <div class="switches">
+        <label class="switch" title="Only unread (U)"><input type="checkbox" id="unread"><span></span>Unread</label>
+        <label class="switch" title="Fold the same story from several sites into one row"><input type="checkbox" id="group" checked><span></span>Group</label>
+      </div>
     </div>
     <ul id="articles" class="articles" tabindex="0"></ul>
   </section>

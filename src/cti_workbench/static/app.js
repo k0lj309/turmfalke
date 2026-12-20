@@ -148,14 +148,14 @@ function renderSidebar() {
 function renderKpis() {
   const c = state.counts;
   const kpi = (cls, label, value, sub, active, onclick, dot) =>
-    h("button", { class: `kpi ${cls}${active ? " active" : ""}`, onclick },
+    h("button", { class: `kpi ${cls}${active ? " active" : ""}`, onclick, title: typeof label === "string" ? label : "High priority" },
       h("div", { class: "k-label" }, dot ? h("span", { class: "k-dot", style: `background:${dot}` }) : null, label),
       h("div", { class: "k-val" }, value ?? 0),
       h("div", { class: "k-sub" }, sub));
   $("#kpis").replaceChildren(
     kpi("", "Unread", c["u:all"], `of ${c.all ?? 0} in ${DAY_LABEL[state.days] || state.days + " days"}`,
       state.view === "all" && state.unread, () => { state.view = "all"; setUnread(true); }),
-    kpi("hot", "High priority", c["u:high"], `unread · ${c.high ?? 0} total`,
+    kpi("hot", ["High", h("span", { class: "k-opt" }, " priority")], c["u:high"], `unread · ${c.high ?? 0} total`,
       state.view === "high", () => setView("high"), "#e0772f"),
     kpi("crit", "KEV CVEs", c.kev, `stories · ${c["u:kev"] ?? 0} unread`,
       state.view === "kev", () => setView("kev"), "#e5484d"),
