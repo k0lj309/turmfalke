@@ -16,7 +16,7 @@ Which vulnerabilities affect the products you use? Which groups are targeting yo
 
 > **Status**: a personal project, built and used by one analyst and maintained in spare time. It is not affiliated with, endorsed by or connected to any security vendor; feed and product names belong to their owners. Issues and suggestions are welcome, see [Contributing](#contributing).
 
-![A 20-second tour: News, Trends, the watch inbox, the Catalog and Settings](docs/screenshots/demo.gif)
+![A 40-second tour: prioritised News, the KEV view, indicator lookup, an actor profile, ransomware victims, testing a watch, the Catalog, keyword lists and feed health](docs/screenshots/demo.gif)
 
 ## Contents
 
