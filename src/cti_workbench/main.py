@@ -98,8 +98,14 @@ def create_app(
                             await asyncio.to_thread(backup.make_backup, db, export_config(db))
                         except Exception:
                             log.exception("backup failed")
+                try:  # watches that read the full story: fetch the new pages first
+                    todo = await asyncio.to_thread(watches.fulltext_candidates, db)
+                    if todo:
+                        result["fulltext_read"] = await fetcher.fill_fulltext(db, todo)
+                except Exception:
+                    log.exception("full text for watches failed")
                 try:  # watches: new hits into the alert inbox
-                    result["watch_alerts"] = await asyncio.to_thread(watches.run, db)
+                    result["watch_alerts"] = await asyncio.to_thread(watches.run, db, index.of)
                 except Exception:
                     log.exception("watches failed")
                 if result["feeds"] > len(result["errors"]):
@@ -200,7 +206,7 @@ def create_app(
         return resp
 
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
-    app.include_router(watches.router(db))
+    app.include_router(watches.router(db, index.of))
 
     @app.get("/", include_in_schema=False)
     def home():
@@ -621,6 +627,7 @@ def create_app(
     @app.delete("/api/keywords/{kid}")
     def delete_keywords(kid: int):
         with db.tx() as c:
+            watches.protect_lists(c, {kid})
             c.execute("DELETE FROM keyword_lists WHERE id = ?", (kid,))
         return {"ok": True}
 
@@ -755,8 +762,8 @@ def create_app(
         return {r["cve"] for r in db.query("SELECT cve FROM kev")}
 
     @app.get("/api/trends")
-    async def get_trends(days: int = 7):
-        data = await asyncio.to_thread(trends.trends, db, index, _kev_set(), max(1, min(days, 90)))
+    async def get_trends(days: int = 7, collection: str = ""):
+        data = await asyncio.to_thread(trends.trends, db, index, _kev_set(), max(1, min(days, 90)), collection=collection)
         try:  # EPSS for the CVE list (cached a day); never hold the page up for it
             scores = await asyncio.wait_for(fetcher.epss_for(db, [r["id"] for r in data["cves"]]), 5)
         except Exception:
@@ -765,11 +772,11 @@ def create_app(
             r["epss"] = scores.get(r["id"])
         return data
 
-    app.include_router(catalog_api.router(db))
+    app.include_router(catalog_api.router(db, index))
 
     @app.get("/api/entities")
     def list_entities():
-        return [{k: entry[k] for k in ("id", "name", "type", "aliases", "enabled")}
+        return [{k: entry[k] for k in ("id", "name", "type", "aliases", "collections", "enabled")}
                 for entry in db.catalog.records.values()]
 
     @app.get("/api/entities/{eid}")

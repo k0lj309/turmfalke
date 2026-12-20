@@ -53,7 +53,7 @@ def _is_spiking(cur: int, prev: int) -> bool:
     return cur >= 3 and (prev == 0 or cur >= 2 * prev + 1)
 
 
-def trends(db: Database, index: EntityIndex, kev: set[str], days: int = 7, top: int = 12) -> dict:
+def trends(db: Database, index: EntityIndex, kev: set[str], days: int = 7, top: int = 12, collection: str = "") -> dict:
     now = datetime.now(timezone.utc)
     start = now - timedelta(days=days)
     prev_start = start - timedelta(days=days)
@@ -71,7 +71,9 @@ def trends(db: Database, index: EntityIndex, kev: set[str], days: int = 7, top: 
     for a in arts:
         ts = datetime.fromisoformat(a["published"])
         keys = set(index.of(a)) | {c.upper() for c in CVE_RE.findall(f"{a['title']}\n{a['summary']}")}
-        if ts >= start:
+        if collection:
+            keys.intersection_update(db.catalog.collections.get(collection, set()))
+        if ts >= start and (keys or not collection):
             article_count += 1
         day = ts.date().isoformat()
         for k in keys:
@@ -145,7 +147,7 @@ def trends(db: Database, index: EntityIndex, kev: set[str], days: int = 7, top: 
         key=lambda r: (r["count"] - (r["prev"] or 0), r["count"]), reverse=True,
     )[:8]
     return {
-        "history_start": first_fetch,
+        "history_start": first_fetch, "collections": sorted(db.catalog.collections),
         "days": days, "spark_days": day_keys,
         "groups": [{"type": t, "label": TYPE_LABELS[t], "items": groups[t]} for t in TYPE_LABELS],
         "cves": cves, "movers": movers, "articles": article_count,
@@ -190,7 +192,7 @@ def entity_page(db: Database, index: EntityIndex, eid: str, days: int = 30) -> d
 
     return {
         "entity": {"id": e.id, "name": e.name, "type": e.type, "type_label": TYPE_LABELS[e.type],
-                   "aliases": e.aliases, "origin": e.origin, "mitre": e.mitre, "links": links, "rl_groups": list(e.rl_groups)},
+                   "aliases": e.aliases, "origin": e.origin, "mitre": e.mitre, "links": links},
         "days": days,
         "total": len(arts),
         "timeline": timeline,

@@ -5,15 +5,15 @@
 <h1 align="center">Turmfalke</h1>
 
 <p align="center"><b>Personal threat-intel monitoring from public sources</b><br>
-News · Trends · Ransomware victims · Watches</p>
+News · Trends · Ransomware victims · Watches · Catalog</p>
 
-Which vulnerabilities affect the products you use? Which groups are targeting your sector? Turmfalke (German for kestrel, the small falcon that hovers in place while it watches the ground) brings security news, CERT advisories, research and ransomware claims into one local dashboard. Keyword lists for your products, sector and threat actors push what matters to the top; watches alert you when CISA adds one of your products to KEV or a ransomware group posts a victim from your region.
+Which vulnerabilities affect the products you use? Which groups are targeting your sector? Turmfalke (German for kestrel, the small falcon that hovers in place while it watches the ground) brings security news, CERT advisories, research and ransomware claims into one local dashboard. Set up watches for your products, region and threat actors, then review the last 24 hours in one inbox.
 
 - Uses **public sources only**. No account, no API key, no connection to commercial TI platforms.
 - Runs **locally on your Mac** (`127.0.0.1`) or **in your own homelab**, reachable only through your private Tailscale network.
 - **All data lives in one SQLite file** (`data/workbench.db`). No telemetry, no cloud.
 
-![A 20-second tour: News, Trends, the watch inbox and Settings](docs/screenshots/demo.gif)
+![A 20-second tour: News, Trends, the watch inbox, the Catalog and Settings](docs/screenshots/demo.gif)
 
 ## Contents
 
@@ -32,7 +32,7 @@ Which vulnerabilities affect the products you use? Which groups are targeting yo
 
 ## What it does
 
-Turmfalke has three tabs: **News**, **Trends** and **Watches**. **Settings** open from the gear icon at the top right.
+Turmfalke has four tabs: **News**, **Trends**, **Watches** and **Catalog**. **Settings** open from the gear icon at the top right.
 
 **News**: about 35 feeds in one list, sorted by priority.
 - Sources: news sites (BleepingComputer, The Record, heise Security …), CERTs (CISA, CERT-Bund, CERT.at, NCSC UK, SANS ISC) and research blogs (Unit 42, Talos, Google Threat Intelligence, Microsoft, CrowdStrike, Sekoia …).
@@ -43,18 +43,31 @@ Turmfalke has three tabs: **News**, **Trends** and **Watches**. **Settings** ope
 ![News view with an open article](docs/screenshots/news.png)
 
 **Trends** has two views:
-- **What's trending**: which actors, malware, ransomware groups, vendors and CVEs come up most in the last 7, 14, 30 or 90 days, with a bar per day and, once there is enough history, "rising"/"new" badges. CVEs carry the product they affect (from the KEV catalog, otherwise the product the stories name most) and their EPSS score. Switch to **Heatmap** for one grid of the most-named names × days: darker means more stories that day, so waves and one-day spikes stand out. Click a name for its **profile**: aliases, origin, MITRE link, every story, names often mentioned alongside it and, on request, ATT&CK techniques and indicators from the full reports. **Edit** in the profile changes its aliases and matching rules (see [How actors, malware and products are recognised](#how-actors-malware-and-products-are-recognised)).
+- **What's trending**: which actors, malware, ransomware groups, vendors and CVEs come up most in the last 7, 14, 30 or 90 days, with a bar per day and, once there is enough history, "rising"/"new" badges. CVEs carry the product they affect (from the KEV catalog, otherwise the product the stories name most) and their EPSS score. Switch to **Heatmap** for one grid of the most-named names × days: darker means more stories that day, so waves and one-day spikes stand out. Click a name for its **profile**: aliases, origin, MITRE link, every story, names often mentioned alongside it and, on request, ATT&CK techniques and indicators from the full reports.
 - **Ransomware victims**: victims from leak sites (data from ransomware.live), filtered by your countries (default: DE, AT, CH) and group.
 
 ![What's trending](docs/screenshots/trends.png)
 
-**Watches**: alerts for the two things keyword lists can't see, new ransomware leak-site victims and new CISA KEV entries, in one inbox. See [What an alert looks like](#what-an-alert-looks-like).
+**Watches**: saved searches that alert you, with one inbox for all matches. See [What an alert looks like](#what-an-alert-looks-like).
 
 ![Alert inbox with matches from several watches](docs/screenshots/watches-inbox.png)
 
+**Catalog** lets you search threat actors, malware, ransomware groups and vendors or products by name or alias. Filter by type, tag or collection. Article counts cover the last 30 days of enabled news feeds and exclude the ransomware tracker. The table starts with the most mentioned entities. Click a heading to sort, or use the sort menu on small screens. Turmfalke remembers the sidebar filter, tag and sort order in your browser. Select a row to see its aliases, collections, watches and recent stories. Choose **Profile** for the full history.
+
+- **Watches** counts active entity and builder watches that include a positive entity, type or collection condition. Additional conditions still apply. Text searches and exclusions are outside this count.
+- Use **New collection** to create an empty collection. Select rows to add or remove tags and memberships together. Renaming a collection updates saved references. **Watch collection** follows changing membership. **Watch selected** uses the current selection of up to 40 entities.
+- Use **Preview matches** in the editor to test recognition against headlines and summaries from the last 30 days before saving.
+
+- Choose **Add entity** or **Edit**. Enter one alias per line. A trailing `*` matches prefixes. For ambiguous names, turn off name matching and add more specific aliases. Enter exact spellings for case-sensitive terms and source names to ignore where needed.
+- Use tags to organize the catalog. To monitor several entities together, add the same collection name to each, then select that collection in the query builder. Membership updates automatically. Collection names are case-sensitive. Remove a collection from watches before deleting it. Collections created in the sidebar can stay empty. A collection created only through entity edits must retain a member while referenced.
+- Disable recognition to stop new matches while preserving saved references. **Restore defaults** clears a built-in entry’s local edits. Custom entries can be disabled. Existing alerts remain in the inbox.
+- Configuration exports include custom entries and local overrides. Import merges them by stable ID, replacing local edits for matching IDs. Built-in data stays in the application.
+
 **Settings** (gear icon at the top right, key `,`): fetching and retention, alerts and digest, keyword lists, feeds with a health check per feed, lookup services, phone access, backups and export/import. A number on the gear means some feeds need attention.
 
-![Settings with the feed health check](docs/screenshots/settings.png)
+| Catalog | Settings |
+|---|---|
+| ![Catalog](docs/screenshots/catalog.png) | ![Settings with the feed health check](docs/screenshots/settings.png) |
 
 **Everywhere** there is the **indicator lookup** (key `L`). Paste one indicator, a whole report or a log, defanged values like `evil[.]com` included. You get every IP, domain, URL, hash, CVE, ATT&CK ID, ASN and email address in it, with lookup links and "Copy" / "Copy defanged".
 
@@ -76,21 +89,21 @@ Options: `--port 8765`, `--no-browser`, `--db path/to/file.db`, `--refresh-minut
 
 1. Open **Watches → Watch templates** and choose **Exploited vulnerabilities**. Replace the sample vendors with your own, one per line.
 2. Select **Test on the last 30 days** after the first refresh. Adjust your terms, then choose **Create watch**. Leave the seven-day option checked to populate the inbox immediately.
-3. Select **All alerts → Last 24 hours** to review CISA KEV additions and ransomware claims. The counts use inbox arrival time, so older items added by backfill count too. Each item counts once across matching watches. The list shows each watch match separately.
+3. Select **All alerts → Last 24 hours** to review news, CISA KEV additions and ransomware claims. The counts use inbox arrival time, so older items added by backfill count too. Each item counts once across matching watches. The list shows each watch match separately.
 
-For regional monitoring, try **Regional ransomware** and check the country codes before saving. To hear when a supplier or customer appears on a leak site, use **Supplier on a leak site**. For news, replace the sample tech stack and sector under **Settings → Keyword lists**: lists with priority High raise a desktop alert for every new match (Settings → Alerts).
+For regional monitoring, try **Regional ransomware** and check the country codes before saving. For the News ranking, replace the sample tech stack and sector under **Settings → Keyword lists**.
 
 ## What an alert looks like
 
-A **watch** is a saved filter for ransomware victims or CISA KEV additions. When a fetch brings something new that matches, it lands in the **inbox** of the Watches tab. The number on the tab is the count of unread alerts.
+A **watch** is a saved search. When a fetch brings something new that matches, it lands in the **inbox** of the Watches tab. The number on the tab is the count of unread alerts.
 
 Each alert shows:
-- the **title**: for ransomware "victim – group", for KEV the CVE and its name
+- the **title**: the headline; for ransomware "victim – group", for KEV the CVE and its name
 - **which watch** matched, with its icon
-- **the source** (leak site or CISA KEV) and details such as the country or the product
+- **the source** (feed, leak site or CISA KEV) and details such as category or country
 - **when** it happened
 
-A yellow dot means unread. Clicking an alert opens the leak post or the CVE page and marks it read. The check mark marks it read without opening it.
+A yellow dot means unread. Clicking an alert opens the article in the News tab, the leak post or the CVE lookup, and marks it read. The check mark marks it read without opening it.
 
 With the **bell** in the top right turned on, you also get a **desktop notification** from the browser. Its title is the alert's title, followed by "Watch: ‹name› · ‹source›". Clicking it opens the Watches tab. This works while Turmfalke is open in a browser tab. There are deliberately no push notifications to the phone; there you see the count on the tab when you open the app.
 
@@ -102,16 +115,38 @@ With the **bell** in the top right turned on, you also get a **desktop notificat
 
 | Kind | Alerts when … | Example |
 |---|---|---|
+| **Query builder** | a story meets every required row and matches no exclusion | (Akira OR Qilin) AND a KEV CVE, excluding webinars |
+| **Text search** | a new article matches the search | `(Fortinet OR FortiGate) AND (zero-day OR "actively exploited") -webinar` |
+| **Actor / malware** | a new article names it or one of its aliases; for ransomware groups also new victims on their leak site | APT28, Akira, ClickFix, Fortinet |
 | **Ransomware victims** | a new victim matches country, group or name | DE, AT, CH · Akira |
 | **CISA KEV** | CISA adds a matching CVE, vendor or product to the KEV catalog | `Fortinet`, `Citrix NetScaler`, `CVE-2026-12345` |
 
-**Each alert explains itself**: which conditions matched, then the facts that matter: for a ransomware victim the group (clickable, to its profile), country, domain and what the group writes; for a KEV entry the product, whether it is used by ransomware, EPSS and the patch deadline.
+### Building a watch
+
+Choose **Query builder** in **+ New watch**. Type a word or phrase, pick a catalog name or type, choose a keyword list, or look for any CVE or only CVEs in CISA KEV.
+
+1. Pick Akira, then choose **OR condition** in the same row and pick Qilin. Either group qualifies.
+2. Choose **AND condition** and select a CISA KEV CVE. The story must also mention a CVE in the catalog.
+3. Choose **Exclude** and enter webinar. Any match in an exclusion row rules out the story.
+
+Choose **OR group** when each alternative needs its own conditions. For example, put Akira and Cisco on separate rows in the first group, then Qilin and Fortinet on separate rows in the second. Excluding webinar gives `((Akira AND Cisco) OR (Qilin AND Fortinet)) AND NOT webinar`. Each group needs a positive condition. Exclusions, categories and search scope apply to every group.
+
+Use up to eight rows total across groups and exclusions, with 40 alternatives each and 120 characters per word or phrase. At least one positive row is required. Select up to 50 feed categories or leave them empty for all feeds. The live preview shows 30 days of matches, daily counts and sample stories. For deeper nesting, use **Text search**.
+
+**Search scope** defaults to headline and summary. The builder also offers **Headline** and **Full story**. Text and actor watches offer **Also search the full story**. Full story checks up to 120,000 characters of available body text alongside the headline and summary. Exclusions apply across that scope. Previews and backfills use cached bodies and fall back to feed text when unavailable.
+
+**Each alert explains itself**: the matching words are marked in a short excerpt (from the story if it was found in the full text), followed by the facts that matter: other actors, malware and vendors named in the story and its CVEs (with KEV); for a ransomware victim its country and what the group writes; for a KEV entry the product, whether it is used by ransomware, EPSS and the patch deadline. Names and CVEs are clickable.
 
 **A new watch starts quiet**: it alerts on what arrives after you create it, so it doesn't flood you with old news. To see right away what it catches, leave **Start with matches from the last 7 days** on when you create it, or use **Show matches from the last 7 days** in an empty inbox. Both add real matches only.
 
-Create watches with **+ New watch** in the Watches tab, with **Watch** on the ransomware page (takes the filters), or with **Watch victims** on a ransomware group's profile. **Test on the last 30 days** shows what the watch would have found before you save it.
+Create watches with **+ New watch** in the Watches tab, or with the **Watch** buttons: next to the News search (takes the search text), on every actor profile, and on the ransomware page (takes the filters). For other watch types, **Test on the last 30 days** shows what the watch would have found before you save it.
 
-**Why only these two?** Earlier versions also had text searches, a query builder and actor watches for news. They duplicated keyword lists, so they were removed: keyword lists rank and mark the news, High lists alert. Saved watches of the removed kinds are deleted when Turmfalke starts, and skipped (with a note) when an older export is imported.
+**Search syntax**:
+- Words match whole words, case doesn't matter. `zero-day` also finds "zero day".
+- `"exact phrase"`, `prefix*`
+- `AND` (or just a space), `OR`, `NOT` or `-word`. Operators in capitals.
+- `( )` to group, `title:word` searches the headline only, `/regex/` for anything else.
+- An invalid search gets a clear error message instead of silently finding nothing.
 
 ## How it works
 
@@ -130,8 +165,9 @@ flowchart LR
 1. **Feeds**: up to 8 at a time. Turmfalke sends `If-None-Match` / `If-Modified-Since`, so unchanged feeds transfer nothing. Each article is stored once, unique per feed and link. An entry without a date gets the time it was first fetched.
 2. **KEV**: the full KEV catalog from CISA (JSON) is loaded at most every 12 hours. Turmfalke records when each CVE first appeared.
 3. **Ransomware**: the newest victims from the ransomware.live RSS feed on every fetch. The feed lists about the last 200 claims, a few days' worth, so victims are only missed if Turmfalke was off for several days. It names victim, group and country, but no sector. Here too Turmfalke records when each victim first appeared.
-4. **Watches**: each active watch looks only at what arrived since its last run, and every match enters the inbox once. The very first KEV and ransomware downloads and entries older than two weeks never alert. A new watch won't flood you with old items.
-5. **Backup**: once a day (see [Backups](#backups)).
+4. **Full text**: when an active watch requests full text: the pages of the new articles are read, at most 60 per fetch, 4 at a time, each page once (a page that can't be read isn't tried again). Unrestricted full-text searches skip the ransomware feed by default.
+5. **Watches**: each active watch looks only at what arrived since its last run, and every match enters the inbox once. The very first KEV download and articles older than a week never alert. A new watch won't flood you with old items.
+6. **Backup**: once a day (see [Backups](#backups)).
 
 ### Why an article is at the top
 
@@ -160,9 +196,7 @@ To avoid false matches:
 - Only whole words count.
 - Names that are also ordinary words only count with context: "Play ransomware", not "Play".
 - Microsoft's old names are chemical elements (ZINC, MERCURY, IRIDIUM). They only count in exactly that spelling, and not as part of an all-caps company name like "MERCURY DRUG CORPORATION".
-- The built-in catalog lives in [`entities.py`](src/cti_workbench/entities.py) and can be extended there. A test makes sure every alias belongs to exactly one name.
-
-**Your own changes**: open a profile in Trends and choose **Edit**. Enter one alias per line; a trailing `*` matches prefixes. For ambiguous names, turn off name matching and add more specific aliases; add exact spellings for case-sensitive terms and source names to ignore. **Preview matches** tests the change against the last 30 days of headlines and summaries before you save. Turn off **Recognise it in stories** to stop new matches. **Restore defaults** brings back the built-in entry. For a name Turmfalke doesn't know, type it into the Trends search and choose **Add it**. Changes are stored in SQLite and travel with configuration exports.
+- The built-in catalog lives in [`entities.py`](src/cti_workbench/entities.py) and can be extended there. A test makes sure every alias belongs to exactly one name. Local changes are stored in SQLite.
 
 ### How trends are counted
 
@@ -192,7 +226,7 @@ The CISA KEV catalog and the ransomware.live victims are checked the same way un
 
 - **In articles**, domains and URLs count only when they are defanged (`evil[.]com`, `hxxp://`). Otherwise every news page would produce dozens of harmless domains. IPs, hashes, CVEs and so on are always recognised.
 - **The indicator lookup (`L`)** has no such filter and extracts everything you paste.
-- **An article's full text** is fetched only when you ask: `E` / "Extract from full article", or "Read reports" on a profile.
+- **An article's full text** can be fetched automatically for full-story watches or manually with `E` / "Extract from full article", or "Read reports" on a profile.
 
 ## Transparency: what data goes where
 
@@ -204,7 +238,7 @@ Turmfalke sends **nothing** to vendors, analytics services or its developer. The
 | CISA (`cisa.gov`) | at most every 12 hours | a request for the public KEV catalog |
 | ransomware.live (`www.ransomware.live`) | on every fetch | a plain request for its public RSS feed of new victims |
 | FIRST EPSS (`api.first.org`) | when you open an article that names CVEs, or the Trends tab lists CVEs; cached for 24 hours | **only the CVE IDs**, e.g. `CVE-2026-1234` |
-| An article's web page | when you ask for the full text (`E`, "Read reports") | a request for the article URL, like a normal page visit. Public internet addresses only, never your home network. |
+| An article's web page | when you ask for the full text (`E`, "Read reports"), or for new articles while a watch requests full text (at most 60 per fetch, each page once) | a request for the article URL, like a normal page visit. Public internet addresses only, never your home network. |
 | Lookup services (VirusTotal, Shodan, urlscan …) | **only when you click a link** | the indicator is part of the link your browser opens |
 | Tailscale | only with phone access or the homelab | connects your devices to each other. Content is end-to-end encrypted (WireGuard); Tailscale can't see it. |
 
@@ -240,9 +274,9 @@ The `data/` folder is excluded from git (`.gitignore`), so your data never ends 
 
 So you know what you can rely on and what you can't:
 
-- **Headline and summary only**: recognition, trends and keyword lists see what the feed delivers, usually a short teaser. Anything that appears only deep in the article is missed, unless you fetch it with `E`.
-- **Full text is a best effort**: some sites block automated visits or load the story with JavaScript; then `E` only finds the teaser.
-- **The name catalog is curated**: Turmfalke recognises groups listed in the built-in catalog or added locally (profile → Edit). Generic words like "Russian" or "China-nexus" are deliberately not mapped to an actor.
+- **Headline and summary only**: recognition, trends and keyword lists see what the feed delivers, usually a short teaser. Anything that appears only deep in the article is missed, unless a watch reads the full story or you fetch it with `E`.
+- **Full text is a best effort**: some sites block automated visits or load the story with JavaScript; then the watch only sees the teaser. Pages that name many actors in passing (overviews, "how to" guides) can match too.
+- **The name catalog is curated**: Turmfalke recognises groups listed in the built-in catalog or added locally through Catalog. Generic words like "Russian" or "China-nexus" are deliberately not mapped to an actor.
 - **Ransomware data is criminals' claims**: it comes from leak sites (via ransomware.live). It isn't verified and can be duplicated, wrong or late.
 - **Trends need history**: there are no comparison figures in the first weeks.
 - **Alerts only while Turmfalke runs**: watches are checked on every fetch, so only while the app is running. Desktop notifications need an open browser tab. There are no push notifications to the phone.
@@ -262,7 +296,7 @@ A typical morning:
 
 | Key | Action |
 |---|---|
-| `1` `2` `3` | News / Trends / Watches |
+| `1` `2` `3` `4` | News / Trends / Watches / Catalog |
 | `,` | Settings |
 | `j` `k` (or ↓ ↑) | next / previous article |
 | `o` / Enter | open the article in a new tab |
@@ -338,7 +372,7 @@ Open `https://turmfalke.<your-tailnet>.ts.net/auth?token=…` on your Mac. The f
 - **Automatic**: once a day Turmfalke copies the database and configuration to `data/backups/` and keeps the last 14 days. If the folder is empty, for example after a move, it backs up right away.
 - **Manual**: Settings → Data & backup → **Back up now**.
 - **Restore**: first verify the backup under Settings → Data & backup. Quit Turmfalke and move `data/workbench.db` together with its `-wal` and `-shm` files to a safe folder. Copy the verified `workbench-DATE.db` to `data/workbench.db`, start Turmfalke and check the article and watch counts.
-- **Export / import**: Settings → Data & backup saves settings, feeds, keyword lists and watches as JSON, without articles. Imports match keyword lists by name. Settings, feeds, lists and watches are committed together: an invalid watch or an ambiguous list name cancels the import. The import reports skipped feeds, and lists each skipped watch: one with the same name and kind as an existing one, or a text, query-builder or actor watch from an older version.
+- **Export / import**: Settings → Data & backup saves settings, feeds, keyword lists and watches as JSON, without articles. Imports match keyword lists by name and translate exported IDs for builder watches. A referenced list cannot be removed while a watch uses it, even when paused. Settings, feeds, lists and watches are committed together. An invalid watch, ambiguous list name or missing mapping cancels the import. The import reports skipped feeds and lists each skipped watch with the same name and kind as an existing one. Older exports without list IDs need a fresh export if they contain list-based watches.
 
 ## Project layout and development
 
@@ -349,17 +383,17 @@ Python 3.11+ with FastAPI, SQLite, httpx and feedparser. The interface is plain 
 | `src/cti_workbench/main.py` | web server, API, sign-in, fetch loop |
 | `fetcher.py` | feeds, KEV, EPSS, full-text fetches (with the private-network guard) |
 | `matching.py` | keyword lists, points, duplicates |
-| `catalog.py` | your local changes to names, aliases and recognition |
+| `catalog.py` | local overrides, collections and recognition settings |
 | `entities.py` | actors, malware, ransomware groups and products with aliases |
 | `trends.py` | trend counts and profile pages |
 | `ransomware.py` | victims from ransomware.live |
-| `watches.py` | ransomware and KEV watches, checked after every fetch |
+| `watches.py` | watches: search language, checks after every fetch, full-text option |
 | `explanations.py`, `inbox.py` | why an alert matched; inbox filters, counts and read state |
-| `catalog_api.py`, `configuration.py` | entity editing; configuration export and import |
+| `catalog_api.py`, `configuration.py` | catalog routes; configuration export and import |
 | `health.py` | feed health: broken, empty and quiet feeds |
 | `ioc.py` | indicators from text and HTML |
 | `remote.py`, `backup.py`, `settings.py`, `db.py` | device access, backups, settings, database |
-| `static/` | interface: `app.js` (News, Settings), `articles.js`, `admin.js`, `trends.js`, `entity.js` (entity editor), `watches.js`, `tools.js` (lookup services), `style.css` |
+| `static/` | interface: `app.js` (News, Settings), `articles.js`, `admin.js`, `trends.js`, `watches.js`, `querybuilder.js`, `catalog.js`, `tools.js` (lookup services), `style.css` |
 | `Dockerfile`, `compose.yaml`, `deploy/` | homelab setup |
 | `tests/` | tests |
 

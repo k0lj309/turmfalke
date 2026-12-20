@@ -3,7 +3,7 @@
     uv run --group browser python scripts/screenshots.py
 
 Starts Turmfalke on a temporary database, fetches the real public feeds (about 30 seconds),
-adds three example watches with a seven-day backfill, then drives Chromium through the app.
+adds four example watches with a seven-day backfill, then drives Chromium through the app.
 Needs network access and ffmpeg. Your own database is never touched.
 """
 import json
@@ -23,8 +23,9 @@ PORT = 8799
 BASE = f"http://127.0.0.1:{PORT}"
 WATCHES = [
     ("Exploited vulnerabilities", "kev", {"terms": ["Microsoft", "Fortinet", "Ivanti", "Cisco", "Citrix"]}),
-    ("Ransomware in DACH", "ransom", {"countries": ["DE", "AT", "CH"]}),
-    ("Ransomware in the US", "ransom", {"countries": ["US"]}),
+    ("VPN zero-days", "query", {"q": '(FortiGate OR Fortinet OR Ivanti OR NetScaler OR "Palo Alto") AND (zero-day OR exploited OR vulnerability)'}),
+    ("Identity attacks", "query", {"q": '("Entra ID" OR Okta OR Microsoft OR OAuth) AND (phishing OR "token theft" OR MFA)'}),
+    ("Ransomware in DACH", "query", {"q": "ransomware AND (Germany OR German OR Austria OR Switzerland OR Swiss)"}),
 ]
 
 
@@ -97,17 +98,25 @@ def tour(browser, rec: Recorder):
     page.get_by_role("button", name="Heatmap").first.click()
     settle(page)
     rec.frame(page, 2.2)
-    page.get_by_role("button", name="Lists", exact=True).first.click()
-    settle(page)
-    page.locator("#tr-mentions .tlist li").first.click()      # the most-named actor's profile
-    settle(page, 1200)
-    rec.frame(page, 2.4)
-    page.go_back()
+    page.get_by_role("button", name="Heatmap").first.click()
 
     page.click('[data-tab="watches"]')
     settle(page, 1200)
     page.screenshot(path=str(OUT / "watches-inbox.png"))
     rec.frame(page, 2.4)
+
+    page.click('[data-tab="catalog"]')
+    settle(page, 1500)
+    page.screenshot(path=str(OUT / "catalog.png"))
+    rec.frame(page, 1.6)
+    search = page.get_by_placeholder("Search names or aliases")
+    for i, ch in enumerate("microsoft"):
+        search.type(ch)
+        page.wait_for_timeout(120)
+        if i % 2 or i == 8:
+            rec.frame(page, 0.25)
+    settle(page, 600)
+    rec.frame(page, 2.0)
 
     page.click("#btn-settings")
     settle(page)
@@ -120,7 +129,7 @@ def tour(browser, rec: Recorder):
     page.click('[data-tab="watches"]')
     settle(page)
     page.get_by_text("Watch templates").click()
-    page.get_by_role("button", name="Exploited vulnerabilities").click()
+    page.get_by_role("button", name="VPN zero-days").click()
     settle(page)
     page.get_by_role("button", name="Test on the last 30 days").click()
     settle(page, 1500)

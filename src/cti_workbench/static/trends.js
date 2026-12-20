@@ -1,6 +1,5 @@
 // Trends tab: what's trending, entity pages, ransomware victim tracker.
 import { h, $, $$, ext, api, ago, toast, icon } from "./util.js";
-import { editEntity } from "./entity.js";
 
 const NS = "http://www.w3.org/2000/svg";
 function svg(tag, attrs = {}, ...children) {
@@ -62,7 +61,7 @@ function barChart(values, labels, { w = 640, hgt = 120, highlightLast = false } 
 }
 
 export function initTrends(deps) {
-  const { openArticle, searchNews, renderIocs, getSettings, saveSetting, watch, onEntitySaved } = deps;
+  const { openArticle, searchNews, renderIocs, getSettings, saveSetting, watch } = deps;
   const local = JSON.parse(localStorage.getItem("ctiwb-trends") || "{}");
   const st = { mode: local.mode || "mentions", view: local.view || "lists", days: local.days || 7, rDays: local.rDays || 90, allCountries: local.allCountries ?? false, group: "", entity: null };
   const save = () => localStorage.setItem("ctiwb-trends", JSON.stringify({ mode: st.mode, view: st.view, days: st.days, rDays: st.rDays, allCountries: st.allCountries }));
@@ -86,10 +85,7 @@ export function initTrends(deps) {
     const q = e.target.value.trim().toLowerCase();
     const hit = entityList.find((x) => x.name.toLowerCase() === q || x.aliases.some((a) => a.toLowerCase() === q));
     if (hit) { openEntity(hit.id); e.target.value = ""; }
-    else if (q) {
-      const name = e.target.value.trim();
-      toast(`Turmfalke doesn't know “${name}” yet.`, { label: "Add it", fn: () => editEntity(null, saved, { name }) });
-    }
+    else if (q) toast("Not in the catalog. Try the News search instead.");
   });
 
   function show() {
@@ -104,7 +100,7 @@ export function initTrends(deps) {
   async function loadMentions() {
     const box = $("#tr-mentions");
     if (!box.childElementCount) box.append(h("div", { class: "empty-state" }, "Loading…"));
-    const d = await api(`/api/trends?days=${st.days}`);
+    const d = await api(`/api/trends?days=${st.days}&collection=${encodeURIComponent(st.collection || "")}`);
     const period = h("div", { class: "seg" }, ...[[7, "7 days"], [14, "14 days"], [30, "30 days"], [90, "90 days"]].map(([v, t]) =>
       h("button", { class: st.days === v ? "active" : "", onclick: () => { st.days = v; save(); loadMentions(); } }, t)));
     const view = h("div", { class: "seg", title: "Lists per type, or one heatmap of the most named" }, ...[["lists", "Lists"], ["heatmap", "Heatmap"]].map(([v, t]) =>
@@ -131,7 +127,8 @@ export function initTrends(deps) {
             d.comparable || !d.history_start ? "" : d.needs_retention
               ? ` · trend badges need articles kept ${d.needs_retention} days (Settings → General)`
               : ` · trend badges from ${new Date(d.comparable_from).toLocaleDateString(undefined, { day: "numeric", month: "short" })}`)),
-        h("span", { class: "spacer" }), view, period),
+        h("span", { class: "spacer" }), h("select", {class:"input", "aria-label":"Collection", onchange:e=>{ st.collection=e.target.value; loadMentions(); }},
+          h("option", {value:""}, "All collections"), ...d.collections.map(n=>h("option",{selected:n===st.collection},n))), view, period),
       d.movers.length ? h("div", { class: "movers" }, h("span", { class: "eyebrow" }, "Spiking"),
         ...d.movers.map((m) => h("button", { class: "mover", onclick: () => openEntity(m.id) }, m.name, h("b", {}, m.prev, icon("arrow-right"), m.count)))) : null,
       st.view === "heatmap" ? heatmap(d) : h("div", { class: "tgrid masonry" + (d.comparable ? "" : " no-delta") },
@@ -190,15 +187,6 @@ export function initTrends(deps) {
     }
     catch (e) { panel.replaceChildren(h("div", { class: "empty-state" }, `Failed: ${e.message}`)); }
   }
-  // After an entity is edited: news matches change, and so does its profile.
-  function saved(entity) {
-    toast(`Saved ${entity.name}`);
-    onEntitySaved();
-    refreshEntities();
-    if (st.mode === "mentions") loadMentions().catch(() => {});
-    if (entity.enabled) openEntity(entity.id);
-    else closeEntity();
-  }
   function closeEntity() {
     st.entity = null;
     $("#entity-panel").classList.add("hidden");
@@ -249,9 +237,7 @@ export function initTrends(deps) {
       h("div", { class: "actionbar" },
         h("button", { class: "btn small ghost", onclick: () => history.back() }, icon("arrow-left"), "Back"),
         h("span", { class: "spacer" }),
-        e.rl_groups.length ? h("button", { class: "btn small", title: "Alerts for its new leak-site victims",
-          onclick: () => watch({ kind: "ransom", name: `${e.name} victims`, spec: { groups: e.rl_groups } }) }, icon("bell"), "Watch victims") : null,
-        h("button", { class: "btn small", title: "Name, aliases and matching rules", onclick: () => editEntity(e.id, saved) }, icon("pencil"), "Edit"),
+        h("button", { class: "btn small", title: "Alerts for new stories naming it", onclick: () => watch({ kind: "entity", name: e.name, spec: { entity: e.id } }) }, icon("bell"), "Watch"),
         ...e.links.map(([n, u]) => ext(u, [n, icon("external")], "btn small ghost")),
         h("button", { class: "icon-btn", title: "Close", "aria-label": "Close", onclick: () => history.back() }, icon("x"))),
       h("div", { class: "detail-body" },

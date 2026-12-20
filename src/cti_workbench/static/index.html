@@ -16,6 +16,7 @@
 <link rel="stylesheet" href="/static/style.css?v=settings-gear">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%23e0772f'/%3E%3Cpath d='M3.5 11l3-3 2 2 4-4.5' stroke='%23111418' stroke-width='2' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
 <script src="/static/theme.js"></script>
+<link rel="stylesheet" href="/static/catalog.css">
 </head>
 <body>
 <header class="topbar">
@@ -24,6 +25,7 @@
     <button class="tab active" data-tab="news" role="tab">News <span class="pill" id="tab-unread"></span></button>
     <button class="tab" data-tab="trends" role="tab">Trends</button>
     <button class="tab" data-tab="watches" role="tab">Watches <span class="pill" id="tab-watch-unread"></span></button>
+    <button class="tab" data-tab="catalog" role="tab">Catalog</button>
   </nav>
   <form id="quick-lookup" class="quick" autocomplete="off">
     <span class="quick-icon"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#search"/></svg></span>
@@ -85,6 +87,7 @@
       <span class="spacer"></span>
       <span id="list-count" class="muted"></span>
       <button id="btn-markall" class="btn small ghost" title="Mark everything shown as read (Shift+A)"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#check-all"/></svg>Mark all read</button>
+      <button id="btn-watch" class="btn small ghost" title="Watch this search: alerts for new matches"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#bell"/></svg>Watch</button>
       <button id="btn-digest" class="btn small" title="Markdown summary of the matches">Digest</button>
     </div>
     <ul id="articles" class="articles" tabindex="0"></ul>
@@ -118,6 +121,7 @@
 </main>
 
 <!-- ADMIN -->
+<main id="tab-catalog" class="tabpanel hidden"></main>
 <main id="tab-settings" class="tabpanel admin hidden">
   <nav class="admin-nav" id="admin-nav">
     <div class="side-title">Settings</div>

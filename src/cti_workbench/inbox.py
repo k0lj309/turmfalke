@@ -8,7 +8,7 @@ from .explanations import details
 from .watches import _iso, _now, unread
 
 
-def register(r, db):
+def register(r, db, entity_index):
     @r.get("/api/alerts")
     def list_alerts(watch: int | None = None, unread_only: bool = False, limit: int = 100, cursor: str | None = None, sort: str = "newest", kind: str = "", start: str = "", end: str = "", recent: bool = False):
         where, params = ["w.enabled = 1"], []
@@ -33,7 +33,7 @@ def register(r, db):
                 # A single item may have triggered several watches.
                 counts = db.query(
                     "SELECT CASE WHEN a.ref LIKE 'kev:%' THEN 'kev' "
-                    "ELSE 'ransom' END AS category, "
+                    "WHEN a.ref LIKE 'rv:%' THEN 'ransom' ELSE 'news' END AS category, "
                     "COUNT(DISTINCT a.ref) AS n FROM alerts a JOIN watches w ON w.id=a.watch_id "
                     f"WHERE {' AND '.join(where)} GROUP BY category", params)
                 briefing = {row["category"]: row["n"] for row in counts}
@@ -67,7 +67,7 @@ def register(r, db):
             fields = ("watch", "id") if by_name else ("created", "happened", "id")
             next_cursor = json.dumps([rows[-1][k] for k in fields])
         items = [dict(x) | {"read": bool(x["read"]), "article": bool(x["article"])} for x in rows]
-        details(db, items)
+        details(db, items, entity_index)
         return {"briefing": briefing, "items": items, "next_cursor": next_cursor, "unread": unread(db)}
 
     @r.post("/api/alerts/read")

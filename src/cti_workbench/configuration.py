@@ -27,7 +27,7 @@ def export_config(db) -> dict:
         for r in db.query("SELECT * FROM keyword_lists ORDER BY position, id")
     ]
     return {"app": "turmfalke", "version": 1, "exported": fetcher.now_iso(), "settings": get_settings(db), "feeds": feeds,
-            "catalog": db.catalog.changes | db.catalog.held, "keyword_lists": lists, "watches": watches.export(db)}
+            "catalog": db.catalog.changes | db.catalog.held, "collections": db.catalog.names, "keyword_lists": lists, "watches": watches.export(db)}
 
 def apply_import(db, wake, body, preview):
     if body.get("app") not in ("turmfalke", "kestrel", "windhover", "cti-workbench"):
@@ -38,12 +38,14 @@ def apply_import(db, wake, body, preview):
             previous_interval = previous["refresh_minutes"]
             snapshot = db.catalog
             if "catalog" in body:
-                snapshot = catalog.save(c, snapshot.changes | body["catalog"], current=snapshot)
+                snapshot = catalog.save(c, snapshot.changes | body["catalog"], sorted(set(snapshot.names + catalog.strings(body.get("collections", [])))),
+                                        current=snapshot)
             result = _import_config(db, c, body, snapshot)
             incoming = body.get("catalog", {})
             result.update(
                 added_entities=sum(k not in db.catalog.records for k in incoming),
                 updated_entities=sum(k in db.catalog.records and snapshot.records[k] != db.catalog.records[k] for k in incoming),
+                added_collections=len(set(snapshot.collections) - set(db.catalog.collections)),
                 changed_settings=[k for k, v in get_settings(db).items() if previous.get(k) != v],
             )
             if preview:
@@ -86,6 +88,7 @@ def _import_config(db, c, body, snapshot):
         raise ValueError("Rename duplicate local keyword lists before importing")
     if replace_lists:
         removed = {lid for name, lid in existing.items() if name not in names}
+        watches.protect_lists(c, removed)
         c.executemany("DELETE FROM keyword_lists WHERE id=?", [(lid,) for lid in removed])
     list_ids = {}
     for pos, kl in enumerate(incoming):
@@ -114,11 +117,12 @@ def _import_config(db, c, body, snapshot):
         if (name.lower(), kind) in have:
             skipped.append({"name": name, "kind": kind, "reason": "Already exists"})
             continue
-        if kind not in watches.KINDS:  # text, query-builder and actor watches were replaced by keyword lists
-            skipped.append({"name": name, "kind": kind, "reason": "This kind of watch no longer exists; use a keyword list"})
-            continue
         try:
-            spec = watches.clean_spec(kind, w.get("spec") or {})
+            spec = watches.clean_spec(kind, w.get("spec") or {}, snapshot)
+            for item in watches.list_items(spec):
+                if item["id"] not in list_ids:
+                    raise HTTPException(400, f"Missing keyword list mapping for {name}")
+                item["id"] = list_ids[item["id"]]
             watches.insert_watch(c, name, kind, spec, bool(w.get("enabled", True)))
             have.add((name.lower(), kind))
             added_watches += 1
