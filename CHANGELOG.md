@@ -4,6 +4,8 @@ All notable changes to Turmfalke. Versions follow [Semantic Versioning](https://
 
 ## Unreleased
 
+## 0.1.2 – 2026-12-21
+
 - News remembers your last choices per browser: Unread only, grouping, time window, sort and view no longer reset on reload. The start settings (now "Defaults for a new browser") apply to a browser that has no saved choices yet.
 - Trends profiles: a story title opens the original article in a new tab right away and marks it read; the arrow next to it still shows it in News.
 - Trends: with a profile open or at higher zoom, the summary keeps a full row and the controls wrap below it instead of squeezing the text.
