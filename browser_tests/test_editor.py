@@ -276,21 +276,25 @@ def test_news_choices_survive_a_reload(page):
     """The Unread switch, sort and time window stay as chosen after a reload; the start settings
     only apply to a browser that has no saved choices yet."""
     page.goto("/")
+    page.wait_for_load_state("networkidle")  # start-up has applied the saved choices
     expect(page.locator("#unread")).not_to_be_checked()
     page.keyboard.press("u")
     page.keyboard.press("n")
     page.locator("#days button", has_text="7d").click()
     expect(page.locator("#unread")).to_be_checked()
     page.reload()
+    page.wait_for_load_state("networkidle")
     expect(page.locator("#unread")).to_be_checked()
     expect(page.locator("#sort button.active")).to_have_text("Newest")
     expect(page.locator("#days button.active")).to_have_text("7d")
 
     page.request.patch("/api/settings", headers={"X-CTIWB": "1"}, data={"start_unread": False, "start_sort": "priority"})
     page.reload()
+    page.wait_for_load_state("networkidle")
     expect(page.locator("#unread")).to_be_checked()  # the remembered choice wins over the setting
 
     page.evaluate("localStorage.removeItem('ctiwb-prefs')")  # a browser seeing Turmfalke for the first time
     page.reload()
+    page.wait_for_load_state("networkidle")
     expect(page.locator("#unread")).not_to_be_checked()
     expect(page.locator("#sort button.active")).to_have_text("Priority")
