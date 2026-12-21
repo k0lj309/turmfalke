@@ -419,7 +419,7 @@ Python 3.11+ with FastAPI, SQLite, httpx and feedparser. The interface is plain 
 | `health.py` | feed health: broken, empty and quiet feeds |
 | `ioc.py` | indicators from text and HTML |
 | `remote.py`, `backup.py`, `settings.py`, `db.py` | device access, backups, settings, database |
-| `static/` | interface: `app.js` (News, Settings), `articles.js`, `admin.js`, `trends.js`, `watches.js`, `querybuilder.js`, `catalog.js`, `tools.js` (lookup services), `style.css` |
+| `static/` | interface: `app.js` (News, tabs, start-up), `settings.js` and `admin.js` (Settings), `indicators.js` (indicators and the lookup), `articles.js`, `trends.js`, `watches.js`, `querybuilder.js`, `catalog.js`, `tools.js` (lookup services), `style.css` |
 | `Dockerfile`, `compose.yaml`, `deploy/` | homelab setup |
 | `tests/` | tests |
 

@@ -6,6 +6,7 @@ All notable changes to Turmfalke. Versions follow [Semantic Versioning](https://
 
 - `compose.host-tailscale.yaml` and a README section for servers that already run Tailscale: no extra Tailscale device, HTTPS through `tailscale serve`.
 - README: one "Signing in" section explaining where to find the access token.
+- Maintenance: the interface code is split up. Settings live in `settings.js` and the indicator display and lookup in `indicators.js`; `app.js` shrank from about 1,270 to 720 lines. Nothing changes for users.
 
 ## 0.1.0 – 2026-12-20
 
