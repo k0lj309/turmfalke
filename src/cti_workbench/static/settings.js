@@ -4,7 +4,7 @@ import { h, $, $$, ext, api, ago, toast, copy, modal, closeModal, icon } from ".
 import { TYPE_LABELS, lookupConfig, builtinServices } from "./tools.js";
 import { initAdmin } from "./admin.js";
 
-export function initSettings({ state, savePrefs, applyTheme, segPaint, loadArticles, loadMeta, doRefresh, setFeedProblems, showCatalog }) {
+export function initSettings({ state, prefs, savePrefs, applyTheme, segPaint, loadArticles, loadMeta, doRefresh, setFeedProblems, showCatalog }) {
   async function loadSettingsData() {
     const r = await api("/api/settings");
     state.settings = r.settings;
@@ -18,11 +18,14 @@ export function initSettings({ state, savePrefs, applyTheme, segPaint, loadArtic
     lookupConfig.custom = st.custom_lookups;
     if (initial) {
       applyTheme(st.theme);
-      state.view = st.start_view;
-      state.days = st.start_days;
-      state.sort = st.start_sort;
-      state.unread = st.start_unread;
-      state.group = st.group_duplicates;
+      // This browser remembers the last choices on the News tab; the start settings are only
+      // the defaults for a browser that has none yet (e.g. a phone opening Turmfalke the first time).
+      const remembered = (key, fallback) => (prefs[key] ?? fallback);
+      state.view = remembered("view", st.start_view);
+      state.days = String(remembered("days", st.start_days));
+      state.sort = remembered("sort", st.start_sort);
+      state.unread = remembered("unread", st.start_unread);
+      state.group = remembered("group", st.group_duplicates);
       $("#unread").checked = state.unread;
       $("#group").checked = state.group;
       segPaint.days(); segPaint.sort();
@@ -111,11 +114,11 @@ export function initSettings({ state, savePrefs, applyTheme, segPaint, loadArtic
         "Some sites (e.g. cisa.gov) refuse automated requests with “403” but accept curl. On: feeds and the CISA KEV catalog are retried once with curl, which sidesteps the site's filter. Off: such feeds show as failing. Article pages are never retried this way."),
     );
     $("#f-start").replaceChildren(
-      fSelect("start_view", "Start view", "What the News tab shows when you open the app.",
+      fSelect("start_view", "Start view", "What the News tab shows the first time a browser opens Turmfalke. After that it remembers your last choices.",
         [["all", "All articles"], ["high", "High priority"], ["matched", "Keyword matches"], ["kev", "CISA KEV"], ["starred", "Starred"]]),
       fSeg("start_days", "Time window", null, [["1", "24h"], ["3", "3d"], ["7", "7d"], ["30", "30d"]]),
       fSeg("start_sort", "Sort by", null, [["priority", "Priority"], ["newest", "Newest"]]),
-      fToggle("start_unread", "Unread only", "Start with only unread stories in the list."),
+      fToggle("start_unread", "Unread only", "Start with only unread stories in the list. The switch on the News tab is remembered per browser."),
     );
     $("#f-reading").replaceChildren(
       fToggle("mark_read_on_open", "Mark as read when opened", "Off: stories stay unread until you press M or “Mark read”."),

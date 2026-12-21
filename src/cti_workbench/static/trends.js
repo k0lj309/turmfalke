@@ -1,5 +1,5 @@
 // Trends tab: what's trending, entity pages, ransomware victim tracker.
-import { h, $, $$, ext, api, ago, toast, icon } from "./util.js";
+import { h, $, $$, ext, safeUrl, api, ago, toast, icon } from "./util.js";
 
 const NS = "http://www.w3.org/2000/svg";
 function svg(tag, attrs = {}, ...children) {
@@ -200,14 +200,19 @@ export function initTrends(deps) {
     history.back();
   }, true);
 
+  const markRead = (id) => api("/api/articles/mark-read", { method: "POST", body: { ids: [id], read: true } }).catch(() => {});
+
   // Sources first: the stories that mention this name, newest first (8 shown, rest on demand).
   function sourcesSection(p) {
     const SHOW = 8;
     const row = (a) => h("li", {},
       h("span", { class: "src" }, a.source),
-      h("a", { href: a.link, onclick: (ev) => { ev.preventDefault(); openArticle(a.id); } }, a.title),
+      // the title opens the original story right away; the arrow shows it in News (why it matched, indicators, notes)
+      h("a", { href: safeUrl(a.link), target: "_blank", rel: "noopener noreferrer", onclick: () => markRead(a.id) }, a.title),
       h("span", { class: "muted" }, ` · ${ago(a.published)}`),
-      a.has_text ? h("span", { class: "muted has-text", title: "Full text read" }, icon("file")) : null);
+      a.has_text ? h("span", { class: "muted has-text", title: "Full text read" }, icon("file")) : null,
+      h("button", { class: "icon-btn tiny story-in-news", title: "Show in News: why it matched, indicators, notes", "aria-label": `Show “${a.title}” in News`,
+        onclick: () => openArticle(a.id) }, icon("arrow-right")));
     const list = h("ul", { class: "dupes" }, ...p.articles.slice(0, SHOW).map(row));
     const more = p.articles.length > SHOW
       ? h("button", { class: "btn small ghost", onclick: () => { list.append(...p.articles.slice(SHOW).map(row)); more.remove(); } },

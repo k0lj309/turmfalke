@@ -4,6 +4,10 @@ All notable changes to Turmfalke. Versions follow [Semantic Versioning](https://
 
 ## Unreleased
 
+- News remembers your last choices per browser: Unread only, grouping, time window, sort and view no longer reset on reload. The start settings (now "Defaults for a new browser") apply to a browser that has no saved choices yet.
+- Trends profiles: a story title opens the original article in a new tab right away and marks it read; the arrow next to it still shows it in News.
+- Trends: with a profile open or at higher zoom, the summary keeps a full row and the controls wrap below it instead of squeezing the text.
+
 - Fixed: after moving the database to another machine, the daily backup could wait up to a day because the copied database said it had just been backed up. Turmfalke now looks at the backups actually in its folder, and Settings → Data shows their real time.
 - Fixed: a database from an older version showed the CISA KEV catalog as "Not fetched yet" for up to 12 hours although it was loaded.
 

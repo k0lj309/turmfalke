@@ -671,7 +671,7 @@ document.addEventListener("keydown", (e) => {
 
 // ---------- settings (settings.js) -------------------------------------------------
 const { loadAdmin, applySettings, saveSetting, renderSources } = initSettings({
-  state, savePrefs, applyTheme, segPaint, loadArticles, loadMeta, doRefresh, setFeedProblems,
+  state, prefs, savePrefs, applyTheme, segPaint, loadArticles, loadMeta, doRefresh, setFeedProblems,
   showCatalog: () => catalogUI.show(),
 });
 
