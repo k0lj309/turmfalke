@@ -30,6 +30,8 @@ QUIET_FACTOR = 4                   # ... or before 4 times its usual gap between
 RATE_DAYS = 30
 ATTENTION = {"broken", "empty", "quiet"}
 SOURCES = {"kev": "CISA KEV catalog", "ransomware": "ransomware.live victims"}
+# Download times kept since before source health existed: an older database has these but no status yet.
+FETCHED_META = {"kev": "kev_fetched", "ransomware": "ransom_fetched"}
 
 
 def _dt(s: str | None) -> datetime | None:
@@ -153,6 +155,8 @@ def sources(db: Database, now: datetime | None = None) -> dict[str, dict]:
                                "label": f"Failing for {_span(now - since)}" if long else "Last update failed", "detail": s["error"]}
         elif s.get("ok"):
             out[key] = base | {"state": "ok", "label": "OK"}
+        elif fetched := db.get_meta(FETCHED_META[key]):
+            out[key] = base | {"state": "ok", "label": "OK", "last_ok": fetched}
         else:
             out[key] = base | {"state": "pending", "label": "Not fetched yet"}
     return out

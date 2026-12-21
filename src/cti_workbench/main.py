@@ -858,7 +858,7 @@ def create_app(
             "last_refresh": db.get_meta("last_refresh"),
             "oldest": (db.one("SELECT MIN(published) AS n FROM articles") or {"n": None})["n"],
             "last_attempt": db.get_meta("last_attempt"), "last_success": db.get_meta("last_success"),
-            "last_backup": db.get_meta("last_backup"), "integrity": db.get_meta("integrity"),
+            "last_backup": backup.last_backup_iso(db), "integrity": db.get_meta("integrity"),
             "conflicts": db.catalog.conflicts, "healthy": states.count("ok"),
             "inactive": sum(s in ("quiet","empty","off","pending") for s in states),
             "db_bytes": size,
@@ -875,7 +875,7 @@ def create_app(
     @app.get("/api/backups")
     def backups():
         folder = backup.backup_dir(db)
-        return {"folder": str(folder) if folder else None, "last": db.get_meta("last_backup"), "keep": backup.KEEP, "items": backup.list_backups(db)}
+        return {"folder": str(folder) if folder else None, "last": backup.last_backup_iso(db), "keep": backup.KEEP, "items": backup.list_backups(db)}
 
     @app.post("/api/backups")
     async def backup_now():

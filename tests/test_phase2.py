@@ -179,3 +179,22 @@ def test_trending_cves_name_the_product(app, client):
     assert kev["epss"] == {"score": 0.42, "percentile": 0.97}
     news = cves["CVE-2025-2222"]
     assert news["label_from"] == "news" and "Fortinet" in news["label"] and news["epss"] is None
+
+
+def test_backup_due_reads_the_folder_not_a_copied_timestamp(tmp_path):
+    """A database moved from another machine says it was backed up today; this machine's
+    newest backup is older, so a backup is due and the page shows the real time."""
+    import os
+    from cti_workbench.db import Database
+    db = Database(tmp_path / "moved.db")
+    folder = backup.backup_dir(db)
+    folder.mkdir()
+    old = folder / "workbench-2026-01-01.db"
+    old.write_bytes(b"x")
+    two_days_ago = datetime.now(timezone.utc).timestamp() - 2 * 86400
+    os.utime(old, (two_days_ago, two_days_ago))
+    db.set_meta("last_backup", datetime.now(timezone.utc).isoformat())  # copied from the other machine
+    assert backup.due(db)
+    assert backup.last_backup(db) < datetime.now(timezone.utc) - timedelta(days=1)
+    backup.make_backup(db, {})
+    assert not backup.due(db)

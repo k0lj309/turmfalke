@@ -99,3 +99,11 @@ def test_status_lists_the_sources(tmp_path):
     client = TestClient(create_app(tmp_path / "s.db", background=False))
     sources = {s["key"]: s for s in client.get("/api/status").json()["sources"]}
     assert set(sources) == {"kev", "ransomware"} and sources["ransomware"]["state"] == "pending"
+
+
+def test_an_older_database_without_source_status_shows_the_last_download(tmp_path):
+    db = Database(tmp_path / "old.db")
+    assert health.sources(db)["kev"]["state"] == "pending"
+    db.set_meta("kev_fetched", "2026-12-21T04:22:26+00:00")  # set by versions before source health
+    kev = health.sources(db)["kev"]
+    assert kev["state"] == "ok" and kev["last_ok"] == "2026-12-21T04:22:26+00:00"

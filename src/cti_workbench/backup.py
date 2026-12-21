@@ -59,11 +59,24 @@ def list_backups(db: Database) -> list[dict]:
     return out
 
 
+def last_backup(db: Database) -> datetime | None:
+    """When the newest backup in this machine's folder was written. Read from the files, not the
+    database: a database copied from another machine carries that machine's backup time."""
+    folder = backup_dir(db)
+    files = list(folder.glob("workbench-*.db")) if folder and folder.exists() else []
+    if not files:
+        return None
+    return datetime.fromtimestamp(max(f.stat().st_mtime for f in files), timezone.utc).replace(microsecond=0)
+
+
+def last_backup_iso(db: Database) -> str | None:
+    last = last_backup(db)
+    return last.isoformat() if last else None
+
+
 def due(db: Database, hours: int = 20) -> bool:
-    if not list_backups(db):  # e.g. the database was moved to a new machine (homelab)
-        return True
-    last = db.get_meta("last_backup")
-    return not last or datetime.fromisoformat(last) < datetime.now(timezone.utc) - timedelta(hours=hours)
+    last = last_backup(db)  # no backup here yet, e.g. the database was moved to a new machine (homelab)
+    return last is None or last < datetime.now(timezone.utc) - timedelta(hours=hours)
 
 
 def verify(path: Path) -> bool:

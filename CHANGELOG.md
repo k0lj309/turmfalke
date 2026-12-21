@@ -4,6 +4,9 @@ All notable changes to Turmfalke. Versions follow [Semantic Versioning](https://
 
 ## Unreleased
 
+- Fixed: after moving the database to another machine, the daily backup could wait up to a day because the copied database said it had just been backed up. Turmfalke now looks at the backups actually in its folder, and Settings → Data shows their real time.
+- Fixed: a database from an older version showed the CISA KEV catalog as "Not fetched yet" for up to 12 hours although it was loaded.
+
 ## 0.1.1 – 2026-12-21
 
 - `compose.host-tailscale.yaml` and a README section for servers that already run Tailscale: no extra Tailscale device, HTTPS through `tailscale serve`.
