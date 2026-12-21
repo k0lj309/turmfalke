@@ -404,6 +404,8 @@ mark { background: var(--mark); color: inherit; border-radius: 3px; padding: 0 2
 .dupes li { padding: 6px 0; border-bottom: 1px dashed var(--line); }
 .dupes li:last-child { border-bottom: 0; }
 .dupes .src { font-weight: 600; margin-right: 6px; }
+.dupes .when { white-space: nowrap; }
+.w-date { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .dupes .story-in-news { display: inline-grid; vertical-align: middle; margin-left: 4px; opacity: .55; }
 .dupes .story-in-news:hover, .dupes .story-in-news:focus-visible { opacity: 1; }
 textarea.note { min-height: 80px; }

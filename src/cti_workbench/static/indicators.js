@@ -96,7 +96,7 @@ export async function openLookup(text = "") {
   modal("Look up indicators", h("div", { class: "lookup" },
     input,
     h("div", { class: "row" }, h("button", { class: "btn primary small", onclick: run }, "Look up"), note,
-      h("span", { class: "spacer" }), h("span", { class: "muted small" }, "Defanged values are recognised. Nothing leaves this computer until you click a link.")),
+      h("span", { class: "spacer" }), h("span", { class: "muted small" }, "Defanged values are recognised. Nothing is sent to any outside service until you click a link.")),
     results));
   if (text) run(); else setTimeout(() => input.focus(), 0);
 }

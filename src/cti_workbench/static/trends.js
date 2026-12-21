@@ -209,10 +209,11 @@ export function initTrends(deps) {
       h("span", { class: "src" }, a.source),
       // the title opens the original story right away; the arrow shows it in News (why it matched, indicators, notes)
       h("a", { href: safeUrl(a.link), target: "_blank", rel: "noopener noreferrer", onclick: () => markRead(a.id) }, a.title),
-      h("span", { class: "muted" }, ` · ${ago(a.published)}`),
-      a.has_text ? h("span", { class: "muted has-text", title: "Full text read" }, icon("file")) : null,
-      h("button", { class: "icon-btn tiny story-in-news", title: "Show in News: why it matched, indicators, notes", "aria-label": `Show “${a.title}” in News`,
-        onclick: () => openArticle(a.id) }, icon("arrow-right")));
+      h("span", { class: "when" },  // the time and its icons stay together at the end of the line
+        h("span", { class: "muted" }, ` · ${ago(a.published)}`),
+        a.has_text ? h("span", { class: "muted has-text", title: "Full text read" }, icon("file")) : null,
+        h("button", { class: "icon-btn tiny story-in-news", title: "Show in News: why it matched, indicators, notes", "aria-label": `Show “${a.title}” in News`,
+          onclick: () => openArticle(a.id) }, icon("arrow-right"))));
     const list = h("ul", { class: "dupes" }, ...p.articles.slice(0, SHOW).map(row));
     const more = p.articles.length > SHOW
       ? h("button", { class: "btn small ghost", onclick: () => { list.append(...p.articles.slice(SHOW).map(row)); more.remove(); } },

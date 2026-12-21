@@ -147,7 +147,7 @@ export function initSettings({ state, prefs, savePrefs, applyTheme, segPaint, lo
     const btn = h("button", { class: "btn small" + (state.notify ? "" : " primary"), onclick: async () => { $("#btn-notify").click(); setTimeout(renderAlerts, 400); } },
       state.notify ? "Turn off" : "Turn on");
     $("#f-alerts").replaceChildren(
-      field("Desktop alerts in this browser", perm === "denied" ? "Blocked by the browser: allow notifications for 127.0.0.1 in the browser's site settings." : state.notify ? "On. You'll get a notification for new matches below." : "Off. Same as the bell in the top bar.", btn),
+      field("Desktop alerts in this browser", perm === "denied" ? "Blocked by the browser: allow notifications for this site in the browser's site settings." : state.notify ? "On. You'll get a notification for new matches below." : "Off. Same as the bell in the top bar.", btn),
       fSeg("alert_min_priority", "Alert on keyword lists with priority", null, [[3, "High only"], [2, "High + Medium"]]),
       fToggle("alert_on_kev", "Alert on CISA KEV CVEs", "New stories that mention a CVE from the Known Exploited Vulnerabilities catalog."),
     );

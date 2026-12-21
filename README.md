@@ -243,7 +243,7 @@ Turmfalke sends **nothing** to vendors, analytics services or its developer. The
 | Lookup services (VirusTotal, Shodan, urlscan …) | **only when you click a link** | the indicator is part of the link your browser opens |
 | Tailscale | only with phone access or the homelab | connects your devices to each other. Content is end-to-end encrypted (WireGuard); Tailscale can't see it. |
 
-What you paste into the indicator lookup **stays local**. It leaves your machine only when you click a lookup link. When you open a link from Turmfalke, the target site doesn't learn where you came from: Turmfalke sends `Referrer-Policy: no-referrer`.
+What you paste into the indicator lookup **stays with Turmfalke** (your computer, or your own server in the homelab). It goes to an outside service only when you click a lookup link. When you open a link from Turmfalke, the target site doesn't learn where you came from: Turmfalke sends `Referrer-Policy: no-referrer`.
 
 ### What is stored
 

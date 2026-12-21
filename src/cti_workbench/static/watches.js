@@ -138,7 +138,7 @@ export function initWatches({ openArticle, openLookup, openEntity, categories, s
         h("button", { class: "btn small" + (st.recent ? " primary" : ""), "aria-pressed": String(!!st.recent),
           onclick: () => { st.start = st.end = ""; st.recent = !st.recent; renderInbox(); } }, "Last 24 hours"),
         filter("sort","Sort",[["newest","Newest"],["oldest","Oldest"],["watch","Watch name"]]),
-        filter("kind","Watch type",[["","All types"],...KINDS]),"From",filter("start","From"),"To",filter("end","To")),
+        filter("kind","Watch type",[["","All types"],...KINDS]),h("label",{class:"w-date"},"From",filter("start","From")),h("label",{class:"w-date"},"To",filter("end","To"))),
       r.briefing ? h("section", { class: "w-brief" },
         h("strong", {}, "Last 24 hours · unique items"),
         h("div", { class: "w-counts" }, ...[["news", "News"], ["kev", "KEV additions"], ["ransom", "Ransomware claims"]]

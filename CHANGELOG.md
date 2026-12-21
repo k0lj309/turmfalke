@@ -4,6 +4,10 @@ All notable changes to Turmfalke. Versions follow [Semantic Versioning](https://
 
 ## Unreleased
 
+- Texts that assumed a local install now also fit a server: the blocked-notifications hint names "this site" instead of 127.0.0.1, Settings → Data says where the database lives, and the lookup says nothing goes to an outside service until you click a link.
+- Trends profiles: a story's time and its arrow stay together at the end of the line.
+- Watches on the phone: "From" and "To" stay next to their date fields.
+
 ## 0.1.2 – 2026-12-21
 
 - News remembers your last choices per browser: Unread only, grouping, time window, sort and view no longer reset on reload. The start settings (now "Defaults for a new browser") apply to a browser that has no saved choices yet.
