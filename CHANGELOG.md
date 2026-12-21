@@ -4,6 +4,8 @@ All notable changes to Turmfalke. Versions follow [Semantic Versioning](https://
 
 ## Unreleased
 
+## 0.1.4 – 2026-12-21
+
 - Automatic daily backups can be turned off (Settings → Data & backup → Back up once a day). "Back up now" still works, and existing backups are kept.
 
 ## 0.1.3 – 2026-12-21
