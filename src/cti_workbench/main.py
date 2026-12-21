@@ -94,7 +94,7 @@ def create_app(
                             result["ransomware_new"] = await ransomware.refresh(db, client)
                     except Exception:
                         log.exception("ransomware.live refresh failed")  # refresh() records its own download errors
-                    if backup.due(db):
+                    if cfg()["auto_backup"] and backup.due(db):
                         try:
                             await asyncio.to_thread(backup.make_backup, db, export_config(db))
                         except Exception:
@@ -875,7 +875,8 @@ def create_app(
     @app.get("/api/backups")
     def backups():
         folder = backup.backup_dir(db)
-        return {"folder": str(folder) if folder else None, "last": backup.last_backup_iso(db), "keep": backup.KEEP, "items": backup.list_backups(db)}
+        return {"folder": str(folder) if folder else None, "last": backup.last_backup_iso(db), "keep": backup.KEEP,
+                "auto": cfg()["auto_backup"], "items": backup.list_backups(db)}
 
     @app.post("/api/backups")
     async def backup_now():

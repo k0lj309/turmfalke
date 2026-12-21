@@ -108,6 +108,27 @@ def test_backup_rotation(app, tmp_path):
     assert len(list(folder.glob("workbench-*.db"))) == backup.KEEP
 
 
+def test_automatic_backups_can_be_turned_off(client, monkeypatch):
+    from cti_workbench import fetcher
+
+    async def no_feeds(*a, **k):
+        return {"new": 0, "feeds": 0, "errors": []}
+
+    async def no_ransom(*a, **k):
+        return 0
+
+    monkeypatch.setattr(fetcher, "refresh_all", no_feeds)
+    monkeypatch.setattr(ransomware, "refresh", no_ransom)
+    assert client.get("/api/settings").json()["settings"]["auto_backup"] is True
+    client.patch("/api/settings", json={"auto_backup": False}, headers=W)
+    assert client.get("/api/backups").json()["auto"] is False
+    client.post("/api/refresh", headers=W)
+    assert client.get("/api/backups").json()["items"] == []  # off: a refresh copies nothing
+    assert client.post("/api/backups", headers=W).status_code == 200  # "Back up now" still works
+    client.patch("/api/settings", json={"auto_backup": True}, headers=W)
+    assert len(client.get("/api/backups").json()["items"]) == 1
+
+
 def test_phone_access_requires_token(app):
     with TestClient(app, client=("100.64.0.9", 5555)) as phone:
         assert phone.get("/api/status").status_code == 401

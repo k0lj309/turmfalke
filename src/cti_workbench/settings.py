@@ -15,6 +15,7 @@ DEFAULTS: dict[str, Any] = {
     "refresh_minutes": 20,
     "retention_days": 60,
     "curl_fallback": True,        # feeds / KEV only: retry a 403 with curl (never for article pages)
+    "auto_backup": True,          # daily copy of the database and configuration to data/backups/
     # reading
     "start_view": "all",          # all | high | matched | kev | starred
     "start_days": "3",            # 1 | 3 | 7 | 30
@@ -77,6 +78,7 @@ VALIDATORS = {
     "refresh_minutes": lambda v: _clamp(v, 5, 720),
     "retention_days": lambda v: _clamp(v, 7, 730),
     "curl_fallback": bool,
+    "auto_backup": bool,
     "start_view": lambda v: _choice(v, ["all", "high", "matched", "kev", "starred"]),
     "start_days": lambda v: _choice(str(v), ["1", "3", "7", "30"]),
     "start_sort": lambda v: _choice(v, ["priority", "newest"]),

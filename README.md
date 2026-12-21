@@ -168,7 +168,7 @@ flowchart LR
 3. **Ransomware**: the newest victims from the ransomware.live RSS feed on every fetch. The feed lists about the last 200 claims, a few days' worth, so victims are only missed if Turmfalke was off for several days. It names victim, group and country, but no sector. Here too Turmfalke records when each victim first appeared.
 4. **Full text**: when an active watch requests full text: the pages of the new articles are read, at most 60 per fetch, 4 at a time, each page once (a page that can't be read isn't tried again). Unrestricted full-text searches skip the ransomware feed by default.
 5. **Watches**: each active watch looks only at what arrived since its last run, and every match enters the inbox once. The very first KEV download and articles older than a week never alert. A new watch won't flood you with old items.
-6. **Backup**: once a day (see [Backups](#backups)).
+6. **Backup**: once a day, unless turned off (see [Backups](#backups)).
 
 ### Why an article is at the top
 
@@ -395,7 +395,7 @@ Turmfalke is then at `https://<server>.<your-tailnet>.ts.net`. If `tailscale ser
 
 ## Backups
 
-- **Automatic**: once a day Turmfalke copies the database and configuration to `data/backups/` and keeps the last 14 days. If the folder is empty, for example after a move, it backs up right away.
+- **Automatic**: once a day Turmfalke copies the database and configuration to `data/backups/` and keeps the last 14 days. If the folder is empty, for example after a move, it backs up right away. Already backing up the computer or server another way? Turn it off under Settings → Data & backup → **Back up once a day**; existing backups stay until you delete them.
 - **Manual**: Settings → Data & backup → **Back up now**.
 - **Restore**: first verify the backup under Settings → Data & backup. Quit Turmfalke and move `data/workbench.db` together with its `-wal` and `-shm` files to a safe folder. Copy the verified `workbench-DATE.db` to `data/workbench.db`, start Turmfalke and check the article and watch counts.
 - **Export / import**: Settings → Data & backup saves settings, feeds, keyword lists and watches as JSON, without articles. Imports match keyword lists by name and translate exported IDs for builder watches. A referenced list cannot be removed while a watch uses it, even when paused. Settings, feeds, lists and watches are committed together. An invalid watch, ambiguous list name or missing mapping cancels the import. The import reports skipped feeds and lists each skipped watch with the same name and kind as an existing one. Older exports without list IDs need a fresh export if they contain list-based watches.

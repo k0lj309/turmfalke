@@ -3,7 +3,10 @@ import { h, $, api, ago, toast } from "./util.js";
 export function initAdmin({renderData, loadAdmin, loadArticles}) {
   async function renderBackups() {
     const b = await api("/api/backups");
-    $("#backup-info").textContent = `Once a day while the app runs, the database and configuration are copied to ${b.folder || "?"} — the last ${b.keep} days are kept. Last backup: ${b.last ? ago(b.last) : "never"}.`;
+    $("#backup-info").textContent = (b.auto
+      ? `Once a day while the app runs, the database and configuration are copied to ${b.folder || "?"} — the last ${b.keep} days are kept.`
+      : `Off: nothing is copied automatically. “Back up now” still works, and the backups below stay in ${b.folder || "?"} until you delete them.`)
+      + ` Last backup: ${b.last ? ago(b.last) : "never"}.`;
     $("#backup-list").replaceChildren(...(b.items.length ? b.items.slice(0, 14).map((x) => h("div", { class: "custom-row" },
       h("span", { class: "cn" }, x.day), h("span", { class: "cu" }, x.db), h("span", { class: "muted small" }, `${(x.bytes / 1048576).toFixed(1)} MB`), h("button",{class:"btn small",onclick:async()=>{
         const check=await api("/api/backups/verify",{method:"POST",body:{db:x.db}});

@@ -277,6 +277,11 @@ export function initSettings({ state, prefs, savePrefs, applyTheme, segPaint, lo
   const renderBackups = initAdmin({renderData, loadAdmin, loadArticles});
 
   async function renderData() {
+    const auto = h("input", { type: "checkbox" });
+    auto.checked = !!state.settings.auto_backup;
+    auto.addEventListener("change", async () => { if (await saveSetting({ auto_backup: auto.checked })) renderBackups(); });
+    $("#f-backup").replaceChildren(field("Back up once a day", "Copies the database and configuration while Turmfalke runs. Turn it off if the computer or server is already backed up another way.",
+      h("label", { class: "switch" }, auto, h("span"))));
     renderBackups();
     const s = await api("/api/admin/stats");
     const mb = (s.db_bytes / 1048576).toFixed(1);
