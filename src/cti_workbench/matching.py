@@ -140,7 +140,9 @@ def group_duplicates(items: list[dict], window_hours: int = 72, threshold: float
             )
             if same:
                 leader["dupes"].append(
-                    {k: it[k] for k in ("id", "title", "link", "source", "published", "read")}
+                    {k: it[k] for k in ("id", "title", "link", "source", "published", "read",
+                                        # the UI adjusts its unread counts from these
+                                        "feed_id", "starred", "note", "kev", "tier", "matches") if k in it}
                 )
                 lsources.add(it["source"])
                 placed = True

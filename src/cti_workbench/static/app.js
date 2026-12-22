@@ -257,23 +257,66 @@ function updateRow(idx) {
   if (old) old.replaceWith(rowFor(state.items[idx], idx));
 }
 
+// Flips one article (or folded duplicate) and every unread count it belongs to.
+// The keys mirror the counts built by GET /api/articles.
+function flipRead(a, read) {
+  if (a.read === read) return;
+  a.read = read;
+  const step = read ? -1 : 1;
+  const kev = a.kev.length > 0;
+  const keys = ["unread", "u:all", kev || a.matches.length ? "u:matched" : "u:unmatched", ...a.matches.map((m) => `u:${m.list_id}`)];
+  if (kev) keys.push("u:kev");
+  if (a.tier === 3) keys.push("u:high");
+  if (a.starred) keys.push("u:starred");
+  if (a.note) keys.push("u:notes");
+  for (const k of keys) state.counts[k] = Math.max(0, (state.counts[k] || 0) + step);
+  const feed = state.feeds.find((f) => f.id === a.feed_id);
+  if (feed) feed.unread = Math.max(0, (feed.unread || 0) + step);
+}
+
 async function setRead(idx, read) {
   const it = state.items[idx];
   if (!it || it.read === read) return;
-  it.read = read;
-  state.counts.unread = Math.max(0, (state.counts.unread || 0) + (read ? -1 : 1));
-  $("#tab-unread").textContent = state.counts.unread || "";
-  updateRow(idx);
-  const ids = [it.id, ...(read ? it.dupes.map((d) => d.id) : [])];
-  await api("/api/articles/mark-read", { method: "POST", body: { ids, read } });
+  const changed = [it, ...(read ? it.dupes : [])].filter((a) => a.read !== read);
+  const apply = (on) => {
+    changed.forEach((a) => flipRead(a, on));
+    repaint(it);
+  };
+  apply(read);
+  try {
+    await api("/api/articles/mark-read", { method: "POST", body: { ids: changed.map((a) => a.id), read } });
+  } catch (e) {
+    if (state.items.includes(it)) apply(!read); // a reload in between already shows the saved state
+    toast(`Couldn't mark as ${read ? "read" : "unread"}: ${e.message}`);
+  }
+}
+
+// Redraws everything that shows this story: its row, the counts and, if open, its action bar.
+function repaint(it) {
+  renderSidebar();
+  updateRow(state.items.indexOf(it));
+  if (state.items[state.sel] === it) renderActionbar(it);
+}
+
+// Moves a story in or out of a sidebar view that depends on the story's own state.
+function bumpView(key, it, step) {
+  for (const k of it.read ? [key] : [key, `u:${key}`]) state.counts[k] = Math.max(0, (state.counts[k] || 0) + step);
 }
 
 async function toggleStar(idx) {
   const it = state.items[idx];
-  it.starred = !it.starred;
-  updateRow(idx);
-  if (idx === state.sel) renderActionbar(it);
-  await api(`/api/articles/${it.id}`, { method: "PATCH", body: { starred: it.starred } });
+  const flip = () => {
+    it.starred = !it.starred;
+    bumpView("starred", it, it.starred ? 1 : -1);
+    repaint(it);
+  };
+  flip();
+  try {
+    await api(`/api/articles/${it.id}`, { method: "PATCH", body: { starred: it.starred } });
+  } catch (e) {
+    if (state.items.includes(it)) flip();
+    toast(`Couldn't save the star: ${e.message}`);
+  }
 }
 
 function select(idx, { scroll = false } = {}) {
@@ -289,7 +332,7 @@ function select(idx, { scroll = false } = {}) {
   renderDetail(it);
   if (isPhone() && history.state?.article !== it.id) history.pushState({ article: it.id }, "");
   if (scroll) $(`#articles li[data-idx="${idx}"]`)?.scrollIntoView({ block: "nearest" });
-  if (!it.read && state.settings?.mark_read_on_open !== false) setRead(idx, true).then(() => renderActionbar(it)).catch(() => {});
+  if (!it.read && state.settings?.mark_read_on_open !== false) setRead(idx, true);
 }
 
 // ---------- detail -------------------------------------------------------------
@@ -313,7 +356,7 @@ function renderActionbar(it) {
     // labels hide on phones (icons only) so the whole bar fits one row
     h("button", { class: "btn small ghost", onclick: () => toggleStar(idx), title: "Star (S)", "aria-label": it.starred ? "Unstar" : "Star" },
       icon("star", it.starred ? "filled" : ""), h("span", { class: "lbl" }, it.starred ? "Starred" : "Star")),
-    h("button", { class: "btn small ghost", onclick: () => setRead(idx, !it.read).then(() => renderActionbar(it)), title: "Toggle read (M)", "aria-label": it.read ? "Mark unread" : "Mark read" },
+    h("button", { class: "btn small ghost", onclick: () => setRead(idx, !it.read), title: "Toggle read (M)", "aria-label": it.read ? "Mark unread" : "Mark read" },
       icon(it.read ? "circle-dashed" : "check"), h("span", { class: "lbl" }, it.read ? "Mark unread" : "Mark read")),
     h("button", { class: "btn small ghost", onclick: () => copy(`${it.title}\n${it.link}`, "Title + link copied"), title: "Copy title + link", "aria-label": "Copy link" },
       icon("copy"), h("span", { class: "lbl" }, "Copy link")),
@@ -357,7 +400,13 @@ async function saveDraft(id, keepalive = false) {
       drafts.delete(id);
       d.status.textContent = "Saved";
       const i = state.items.findIndex(a => a.id === id);
-      if (i >= 0) { state.items[i].note = value; updateRow(i); }
+      if (i >= 0) {
+        const it = state.items[i];
+        const step = Number(!!value) - Number(!!it.note);
+        it.note = value;
+        if (step) { bumpView("notes", it, step); renderSidebar(); }
+        updateRow(i);
+      }
     }
   } catch {
     d.status.replaceChildren("Save failed ", h("button", {class:"btn small", onclick:()=>saveDraft(id)}, "Retry"));
@@ -467,10 +516,10 @@ $("#btn-markall").addEventListener("click", async () => {
   if (!unread.length) return toast("Nothing unread here");
   const ids = unread.flatMap((it) => [it.id, ...it.dupes.filter(d=>!d.read).map((d) => d.id)]);
   await api("/api/articles/mark-read", { method: "POST", body: { ids, read: true } });
-  await loadArticles();
+  await reloadNews();
   toast(`${unread.length} marked as read`, {
     label: "Undo",
-    fn: async () => { await api("/api/articles/mark-read", { method: "POST", body: { ids, read: false } }); loadArticles(); },
+    fn: async () => { await api("/api/articles/mark-read", { method: "POST", body: { ids, read: false } }); await reloadNews(); },
   });
 });
 
@@ -577,8 +626,10 @@ async function pollStatus() {
     }
     state.cursor = s.cursor;
     if (state.seenAlerts.size > 10000) state.seenAlerts.clear();
-    const typing = ["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName);
-    if (changed && !first && !typing) { await loadArticles(); await loadMeta(); }
+    // Don't reload under someone typing, but remember it: the next poll catches up.
+    const typing = document.activeElement?.matches("textarea, input:not([type=checkbox], [type=radio])");
+    if (changed && !first) state.reloadDue = true;
+    if (state.reloadDue && !typing) { await reloadNews(); state.reloadDue = false; }
     else if (changed && first && !state.items.length) { await loadArticles(); }
     if (!s.last_refresh || s.refreshing) setTimeout(pollStatus, 5000); // a fetch is running: check again soon
   } catch {
@@ -614,6 +665,9 @@ async function loadMeta() {
   [state.lists, state.feeds] = await Promise.all([api("/api/keywords"), api("/api/feeds")]);
   renderSidebar();
 }
+
+// The list and everything counted from it, including the numbers in the source picker.
+const reloadNews = () => Promise.all([loadArticles(), loadMeta()]);
 
 // ---------- keyboard ------------------------------------------------------------
 const SHORTCUTS = [
@@ -660,7 +714,7 @@ document.addEventListener("keydown", (e) => {
   else if (k === "k" || k === "ArrowUp") { e.preventDefault(); select(Math.max(state.sel - 1, 0), { scroll: true }); }
   else if ((k === "o" || k === "Enter") && it) window.open(safeUrl(it.link), "_blank", "noopener");
   else if (k === "s" && it) toggleStar(state.sel);
-  else if (k === "m" && it) setRead(state.sel, !it.read).then(() => renderActionbar(it));
+  else if (k === "m" && it) setRead(state.sel, !it.read);
   else if (k === "e" && it) extractArticleIocs(it, $("#ioc-box"));
   else if (k === "/") { e.preventDefault(); $("#search").focus(); }
   else if (k === "u") setUnread(!state.unread);
@@ -697,6 +751,7 @@ const trendsUI = initTrends({
   watch: (prefill) => watchesUI.open(prefill),
   openArticle: (id) => { showTab("news"); jumpTo(id); },
   searchNews,
+  onRead: () => reloadNews().catch(() => {}),
   renderIocs: (box, iocs, kev) => renderIocs(box, iocs, kev),
   getSettings: () => state.settings,
   saveSetting,

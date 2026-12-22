@@ -298,3 +298,127 @@ def test_news_choices_survive_a_reload(page):
     page.wait_for_load_state("networkidle")
     expect(page.locator("#unread")).not_to_be_checked()
     expect(page.locator("#sort button.active")).to_have_text("Priority")
+
+
+def test_unread_counts_follow_reading(page, tmp_path):
+    """Opening a story updates the tiles, sidebar and tab at once, folded duplicates included,
+    and the numbers equal what the server reports after a reload."""
+    import sqlite3
+    from datetime import datetime, timezone
+
+    now = datetime.now(timezone.utc).isoformat()
+    with sqlite3.connect(tmp_path / "test.db") as db:
+        feeds = [r[0] for r in db.execute("SELECT id FROM feeds WHERE enabled LIMIT 2")]
+        same = "Critical ransomware campaign exploits hospital backup servers"
+        for i, title, feed in (("a", same, feeds[0]), ("b", same, feeds[1]), ("c", "Quarterly newsletter", feeds[0])):
+            db.execute("INSERT INTO articles(id,title,link,published,fetched,feed_id) VALUES (?,?,?,?,?,?)",
+                       (i, title, "https://example.org/" + i, now, now, feed))
+    page.goto("/")
+    page.wait_for_load_state("networkidle")
+    tile = page.locator("#kpis .kpi").first.locator(".k-val")
+    expect(tile).to_have_text("3")
+    loads = []
+    page.on("request", lambda r: loads.append(r.url) if "/api/articles?" in r.url else None)
+    with page.expect_response("**/api/articles/mark-read"):
+        page.locator("li.art", has_text="ransomware").click()
+    expect(tile).to_have_text("1")
+    expect(page.locator("#tab-unread")).to_have_text("1")
+    assert not loads  # updated in place, not by a reload
+
+    def numbers():
+        return [page.locator(s).all_inner_texts() for s in ("#kpis", "#views", "#lists", "#source")]
+
+    before = numbers()
+    page.reload()
+    page.wait_for_load_state("networkidle")
+    expect(tile).to_have_text("1")
+    assert numbers() == before
+
+    page.locator("li.art", has_text="ransomware").click()
+    page.keyboard.press("m")
+    expect(tile).to_have_text("2")
+
+
+def _add_stories(path, *ids):
+    import sqlite3
+    from datetime import datetime, timezone
+
+    now = datetime.now(timezone.utc).isoformat()
+    with sqlite3.connect(path) as db:
+        for i in ids:
+            db.execute("INSERT INTO articles(id,title,link,published,fetched,feed_id) SELECT ?,?,?,?,?,id FROM feeds WHERE enabled ORDER BY id LIMIT 1",
+                       (i, i, "https://example.org/" + i, now, now))
+
+
+def test_counts_follow_stars_notes_and_mark_all(page, tmp_path):
+    _add_stories(tmp_path / "test.db", "one", "two")
+    page.goto("/")
+    page.wait_for_load_state("networkidle")
+
+    def count(label):
+        return page.locator("#views li", has_text=label).locator(".count")
+
+    page.locator("li.art").first.locator(".star").click()
+    expect(count("Starred")).to_have_text("1")
+    page.locator("li.art").first.click()
+    page.locator("textarea.note").fill("remember")
+    expect(count("My notes")).to_have_text("1")
+    page.locator("textarea.note").fill("")
+    expect(count("My notes")).to_have_text("")
+
+    expect(page.locator("#source")).to_contain_text("·  1")
+    page.locator("#btn-markall").click()
+    expect(page.locator("#source")).not_to_contain_text("·")
+    page.get_by_text("Undo", exact=True).click()
+    expect(page.locator("#source")).to_contain_text("·  1")
+
+
+def test_failed_save_is_undone(page, tmp_path):
+    _add_stories(tmp_path / "test.db", "one")
+    page.goto("/")
+    page.wait_for_load_state("networkidle")
+    page.route("**/api/articles/**", lambda route: route.abort())
+    page.locator("li.art").click()
+    expect(page.get_by_text("Couldn't mark as read")).to_be_visible()
+    expect(page.locator("#tab-unread")).to_have_text("1")
+    expect(page.locator("li.art.read")).to_have_count(0)
+    page.locator("li.art .star").click()
+    expect(page.get_by_text("Couldn't save the star")).to_be_visible()
+    expect(page.locator("li.art .star.on")).to_have_count(0)
+
+
+def test_story_read_in_trends_updates_news(page, tmp_path):
+    _add_stories(tmp_path / "test.db", "LockBit hits a hospital")
+    page.context.route("https://example.org/**", lambda route: route.fulfill(body="ok"))
+    page.goto("/")
+    page.wait_for_load_state("networkidle")
+    expect(page.locator("#tab-unread")).to_have_text("1")
+    page.locator('[data-tab="trends"]').first.click()
+    page.locator("#tr-mentions").get_by_text("LockBit", exact=True).first.click()
+    page.get_by_role("link", name="LockBit hits a hospital").first.click()
+    expect(page.locator("#tab-unread")).to_have_text("")
+
+
+def test_new_stories_appear_after_typing(page, tmp_path):
+    fetched = ["2026-01-01T00:00:00+00:00"]
+
+    def status(route):
+        response = route.fetch()
+        route.fulfill(response=response, json={**response.json(), "last_refresh": fetched[0], "refreshing": False})
+
+    page.route("**/api/status*", status)
+    page.clock.install()
+    _add_stories(tmp_path / "test.db", "one")
+    page.goto("/")
+    page.wait_for_load_state("networkidle")
+    expect(page.locator("li.art")).to_have_count(1)
+    _add_stories(tmp_path / "test.db", "two")
+    fetched[0] = "2026-01-01T01:00:00+00:00"
+    page.locator("#search").focus()
+    with page.expect_response("**/api/status*"):
+        page.clock.run_for(61_000)
+    page.wait_for_load_state("networkidle")
+    expect(page.locator("li.art")).to_have_count(1)  # not while the cursor is in a field
+    page.locator("#search").blur()
+    page.clock.run_for(61_000)
+    expect(page.locator("li.art")).to_have_count(2)

@@ -61,7 +61,7 @@ function barChart(values, labels, { w = 640, hgt = 120, highlightLast = false } 
 }
 
 export function initTrends(deps) {
-  const { openArticle, searchNews, renderIocs, getSettings, saveSetting, watch } = deps;
+  const { openArticle, onRead, searchNews, renderIocs, getSettings, saveSetting, watch } = deps;
   const local = JSON.parse(localStorage.getItem("ctiwb-trends") || "{}");
   const st = { mode: local.mode || "mentions", view: local.view || "lists", days: local.days || 7, rDays: local.rDays || 90, allCountries: local.allCountries ?? false, group: "", entity: null };
   const save = () => localStorage.setItem("ctiwb-trends", JSON.stringify({ mode: st.mode, view: st.view, days: st.days, rDays: st.rDays, allCountries: st.allCountries }));
@@ -200,7 +200,7 @@ export function initTrends(deps) {
     history.back();
   }, true);
 
-  const markRead = (id) => api("/api/articles/mark-read", { method: "POST", body: { ids: [id], read: true } }).catch(() => {});
+  const markRead = (id) => api("/api/articles/mark-read", { method: "POST", body: { ids: [id], read: true } }).then(onRead).catch(() => {});
 
   // Sources first: the stories that mention this name, newest first (8 shown, rest on demand).
   function sourcesSection(p) {

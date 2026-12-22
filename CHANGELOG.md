@@ -4,6 +4,10 @@ All notable changes to Turmfalke. Versions follow [Semantic Versioning](https://
 
 ## Unreleased
 
+- Reading a story updates every unread number at once: the tiles, the sidebar, the source picker and the News tab, including folded duplicates. Stars, notes, "Mark all read" and stories opened from Trends do the same.
+- Fixed: when a fetch finished while the cursor was in a text field, the new stories stayed hidden until the next fetch. They now appear within a minute of leaving the field.
+- If "read" or a star can't be saved, Turmfalke says so and shows the saved state again.
+
 ## 0.1.4 – 2026-12-21
 
 - Automatic daily backups can be turned off (Settings → Data & backup → Back up once a day). "Back up now" still works, and existing backups are kept.
