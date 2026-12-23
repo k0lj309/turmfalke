@@ -201,7 +201,7 @@ def create_app(
         if request.method not in ("GET", "HEAD", "OPTIONS") and request.headers.get("x-ctiwb") != "1":
             return JSONResponse({"detail": "missing X-CTIWB header"}, status_code=403)
         resp = await call_next(request)
-        if request.url.path.startswith("/static/") and request.url.path.endswith((".css", ".js")):
+        if request.url.path.startswith("/static/"):  # images too: otherwise browsers keep an old logo after an update
             resp.headers["Cache-Control"] = "no-cache"
         resp.headers.update(SECURITY_HEADERS)
         return resp
@@ -244,8 +244,8 @@ def create_app(
             "name": "Turmfalke", "short_name": "Turmfalke", "start_url": start, "scope": "/",
             "display": "standalone", "background_color": "#111418", "theme_color": "#111418",
             "icons": [
-                {"src": "/static/icon-192.png", "sizes": "192x192", "type": "image/png"},
-                {"src": "/static/icon-512.png", "sizes": "512x512", "type": "image/png"},
+                {"src": "/static/icon-192.png?v=2", "sizes": "192x192", "type": "image/png"},
+                {"src": "/static/icon-512.png?v=2", "sizes": "512x512", "type": "image/png"},
             ],
         }, media_type="application/manifest+json", headers={"Cache-Control": "no-store"})
 

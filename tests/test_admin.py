@@ -108,3 +108,13 @@ def test_frontend_cache_revalidation(client):
         response = client.get(path)
         assert response.headers["cache-control"] == "no-cache"
         assert client.get(path, headers={"If-None-Match": response.headers["etag"]}).status_code == 304
+
+
+def test_static_images_are_revalidated(tmp_path):
+    """Without this, browsers guess how long to keep the logo and show an old one after an update."""
+    with TestClient(create_app(tmp_path / "t.db", background=False)) as c:
+        for path in ("/static/logo.svg", "/static/icon-192.png", "/static/style.css"):
+            first = c.get(path)
+            assert first.headers["cache-control"] == "no-cache"
+            again = c.get(path, headers={"If-None-Match": first.headers["etag"]})
+            assert again.status_code == 304 and again.headers["cache-control"] == "no-cache"
