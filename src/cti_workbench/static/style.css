@@ -297,7 +297,7 @@ select.input { cursor: pointer; }
 .kpi .k-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .kpi .k-val { font-size: 26px; font-weight: 500; line-height: 1.15; margin-top: 3px; font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
 .kpi .k-sub { font-size: 11.5px; color: var(--muted); }
-.kpi.hot .k-val { color: var(--brand-5); }
+.kpi.hot .k-val { color: var(--orange-5); }
 [data-theme="light"] .kpi.hot .k-val { color: var(--orange-6); }
 .kpi.crit .k-val { color: #ff6b6f; }
 [data-theme="light"] .kpi.crit .k-val { color: var(--red-5); }
