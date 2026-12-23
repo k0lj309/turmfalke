@@ -4,6 +4,8 @@ All notable changes to Turmfalke. Versions follow [Semantic Versioning](https://
 
 ## Unreleased
 
+- The interface accent is now a warm amber instead of rust-orange: tabs, buttons, the unread dot, links and the logo. Priority, KEV and warning colours are unchanged.
+
 - Reading a story updates every unread number at once: the tiles, the sidebar, the source picker and the News tab, including folded duplicates. Stars, notes, "Mark all read" and stories opened from Trends do the same.
 - Fixed: when a fetch finished while the cursor was in a text field, the new stories stayed hidden until the next fetch. They now appear within a minute of leaving the field.
 - Fixed: opening a CVE from Trends showed an empty list if you had already read its stories and "Unread only" was on. It now shows all of them. Other lists that are empty because of "Unread only" offer a "Show read stories" button.
