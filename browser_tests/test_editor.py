@@ -422,3 +422,23 @@ def test_new_stories_appear_after_typing(page, tmp_path):
     page.locator("#search").blur()
     page.clock.run_for(61_000)
     expect(page.locator("li.art")).to_have_count(2)
+
+
+def test_read_stories_of_a_cve_are_shown(page, tmp_path):
+    _add_stories(tmp_path / "test.db", "Patch now: CVE-2026-12345 exploited")
+    page.route("**/api/status*", lambda route: route.fulfill(
+        json={**route.fetch().json(), "last_refresh": "2026-01-01T00:00:00+00:00", "refreshing": False}))
+    page.goto("/")
+    page.wait_for_load_state("networkidle")
+    with page.expect_response("**/api/articles/mark-read"):
+        page.locator("li.art").click()
+    page.keyboard.press("u")
+    expect(page.locator("li.art")).to_have_count(0)
+    page.locator('[data-tab="trends"]').first.click()
+    page.locator("#tr-mentions").get_by_text("CVE-2026-12345").first.click()
+    expect(page.locator("li.art")).to_have_count(1)
+    expect(page.locator("#unread")).not_to_be_checked()
+
+    page.keyboard.press("u")
+    page.get_by_role("button", name="Show read stories").click()
+    expect(page.locator("li.art")).to_have_count(1)

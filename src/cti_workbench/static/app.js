@@ -245,7 +245,10 @@ function renderList() {
   if (!shown.length) {
     ul.append(h("li", { class: "empty-state" },
       state.lastRefresh
-        ? [h("div", { class: "big" }, "Nothing here"), "No stories match these filters. Try a longer time window or turn off “Unread only”."]
+        ? state.unread
+          ? [h("div", { class: "big" }, "Nothing unread here"), h("p", {}, "Stories you've already read are hidden."),
+            h("button", { class: "btn small", onclick: () => setUnread(false) }, "Show read stories")]
+          : [h("div", { class: "big" }, "Nothing here"), "No stories match these filters. Try a longer time window."]
         : [h("div", { class: "big" }, "Fetching feeds…"), "The first fetch takes about 30 seconds."]));
   }
   const grouped = state.items.reduce((n, i) => n + i.dupes.length, 0);
@@ -656,7 +659,9 @@ async function jumpTo(id) {
 
 function searchNews(q) {
   showTab("news");
-  state.view = "all"; state.q = q; $("#search").value = q;
+  // show every story that was counted: filters left over in News would hide some or all of them
+  state.view = "all"; state.q = q; state.category = ""; state.feed = ""; state.unread = false;
+  $("#search").value = q; $("#unread").checked = false;
   if (state.days !== "0") { state.days = "0"; segPaint.days(); }
   refreshList();
 }
