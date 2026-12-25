@@ -10,6 +10,7 @@ All notable changes to Turmfalke. Versions follow [Semantic Versioning](https://
 - Fixed: when a fetch finished while the cursor was in a text field, the new stories stayed hidden until the next fetch. They now appear within a minute of leaving the field.
 - Fixed: opening a CVE from Trends showed an empty list if you had already read its stories and "Unread only" was on. It now shows all of them. Other lists that are empty because of "Unread only" offer a "Show read stories" button.
 - Fixed: after an update, browsers could keep showing an old logo or icon.
+- Fixed: Starred and My notes hid stories outside the chosen time window, or already read ones with "Unread only" on, as if they were gone. Both now always show everything you starred or noted, including from excluded sources.
 - If "read" or a star can't be saved, Turmfalke says so and shows the saved state again.
 
 ## 0.1.4 – 2026-12-21

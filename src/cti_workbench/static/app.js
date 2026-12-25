@@ -224,6 +224,8 @@ function sectionHead(key, n) {
   return h("li", { class: "sec-head" }, key, h("span", { class: "n" }, `· ${n}`));
 }
 
+// Starred and My notes ignore the time window, "Unread only" and excluded sources.
+const pinnedView = () => state.view === "starred" || state.view === "notes";
 const rowFor = articleRowRenderer(state, select, toggleStar);
 
 function renderList() {
@@ -245,14 +247,16 @@ function renderList() {
   if (!shown.length) {
     ul.append(h("li", { class: "empty-state" },
       state.lastRefresh
-        ? state.unread
+        ? pinnedView()
+          ? [h("div", { class: "big" }, state.view === "starred" ? "No starred stories" : "No notes"), "Nothing here for the chosen category, source or search."]
+          : state.unread
           ? [h("div", { class: "big" }, "Nothing unread here"), h("p", {}, "Stories you've already read are hidden."),
             h("button", { class: "btn small", onclick: () => setUnread(false) }, "Show read stories")]
           : [h("div", { class: "big" }, "Nothing here"), "No stories match these filters. Try a longer time window."]
         : [h("div", { class: "big" }, "Fetching feeds…"), "The first fetch takes about 30 seconds."]));
   }
   const grouped = state.items.reduce((n, i) => n + i.dupes.length, 0);
-  $("#list-count").textContent = `${state.items.length} stories` + (grouped ? ` · ${grouped} folded` : "");
+  $("#list-count").textContent = `${state.items.length} stories` + (grouped ? ` · ${grouped} folded` : "") + (pinnedView() ? " · all time" : "");
 }
 
 function updateRow(idx) {
@@ -267,13 +271,19 @@ function flipRead(a, read) {
   a.read = read;
   const step = read ? -1 : 1;
   const kev = a.kev.length > 0;
-  const keys = ["unread", "u:all", kev || a.matches.length ? "u:matched" : "u:unmatched", ...a.matches.map((m) => `u:${m.list_id}`)];
-  if (kev) keys.push("u:kev");
-  if (a.tier === 3) keys.push("u:high");
+  const feed = state.feeds.find((f) => f.id === a.feed_id);
+  const keys = [];
+  // Starred and noted stories are listed whatever their age or source; only those inside the
+  // current time window and sources are part of the other counts.
+  const inWindow = state.days === "0" || Date.now() - new Date(a.published) <= state.days * 86400000;
+  if (!pinnedView() || (inWindow && feed?.enabled && (state.feed || !excluded.has(a.feed_id)))) {
+    keys.push("unread", "u:all", kev || a.matches.length ? "u:matched" : "u:unmatched", ...a.matches.map((m) => `u:${m.list_id}`));
+    if (kev) keys.push("u:kev");
+    if (a.tier === 3) keys.push("u:high");
+  }
   if (a.starred) keys.push("u:starred");
   if (a.note) keys.push("u:notes");
   for (const k of keys) state.counts[k] = Math.max(0, (state.counts[k] || 0) + step);
-  const feed = state.feeds.find((f) => f.id === a.feed_id);
   if (feed) feed.unread = Math.max(0, (feed.unread || 0) + step);
 }
 

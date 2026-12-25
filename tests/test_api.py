@@ -75,3 +75,29 @@ def test_digest_and_extract(client):
 def test_status_alerts(client):
     s = client.get("/api/status?since=2000-01-01T00:00:00+00:00").json()
     assert any("Fortinet" in a["title"] for a in s["alerts"])
+
+
+def test_starred_and_notes_ignore_window_and_unread(tmp_path):
+    from datetime import datetime, timedelta, timezone
+
+    from fastapi.testclient import TestClient
+
+    from cti_workbench.main import create_app
+
+    app = create_app(tmp_path / "kept.db", background=False)
+    db = app.state.db
+    fid = db.one("SELECT id FROM feeds WHERE enabled LIMIT 1")["id"]
+    now = datetime.now(timezone.utc)
+    with db.tx() as c:
+        for aid, age, read, starred, note in (("new", 0, 0, 0, ""), ("star", 90, 1, 1, ""), ("note", 90, 1, 0, "x")):
+            when = (now - timedelta(days=age)).isoformat()
+            c.execute("INSERT INTO articles(id,title,link,published,fetched,feed_id,read,starred,note) VALUES (?,?,?,?,?,?,?,?,?)",
+                      (aid, aid, "https://example.org/" + aid, when, when, fid, read, starred, note))
+    with TestClient(app) as client:
+        base = f"/api/articles?days=1&unread=true&exclude={fid}"
+        star, note = client.get(base + "&starred=true").json(), client.get(base + "&list=notes").json()
+        assert [i["id"] for i in star["items"]] == ["star"]
+        assert [i["id"] for i in note["items"]] == ["note"]
+        everything = client.get("/api/articles?days=1").json()
+        assert [i["id"] for i in everything["items"]] == ["new"]
+        assert (everything["counts"]["all"], everything["counts"]["starred"], everything["counts"]["notes"]) == (1, 1, 1)

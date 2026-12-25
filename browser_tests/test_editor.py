@@ -442,3 +442,31 @@ def test_read_stories_of_a_cve_are_shown(page, tmp_path):
     page.keyboard.press("u")
     page.get_by_role("button", name="Show read stories").click()
     expect(page.locator("li.art")).to_have_count(1)
+
+
+def test_starred_and_noted_stories_stay_visible(page, tmp_path):
+    import sqlite3
+    from datetime import datetime, timedelta, timezone
+
+    page.set_viewport_size({"width": 1440, "height": 860})  # wide enough for the sidebar
+    _add_stories(tmp_path / "test.db", "new", "kept", "noted")
+    old = (datetime.now(timezone.utc) - timedelta(days=20)).isoformat()
+    with sqlite3.connect(tmp_path / "test.db") as db:
+        db.execute("UPDATE articles SET published=?, starred=1 WHERE id='kept'", (old,))
+        db.execute("UPDATE articles SET published=?, read=1, note='x' WHERE id='noted'", (old,))
+    page.goto("/")
+    page.wait_for_load_state("networkidle")
+    page.locator("#days button", has_text="24h").click()
+    page.keyboard.press("u")
+    views = page.locator("#views li")
+    expect(views.filter(has_text="Starred").locator(".count")).to_have_text("1")
+    views.filter(has_text="My notes").click()
+    expect(page.locator("li.art")).to_contain_text(["noted"])
+    views.filter(has_text="Starred").click()
+    expect(page.locator("li.art")).to_contain_text(["kept"])
+    expect(page.locator("#tab-unread")).to_have_text("1")  # the other counts keep the 24h window
+    page.locator("li.art").click()
+    expect(page.locator("li.art.read")).to_have_count(1)
+    expect(page.locator("#tab-unread")).to_have_text("1")
+    page.reload()
+    expect(page.locator("li.art")).to_contain_text(["kept"])

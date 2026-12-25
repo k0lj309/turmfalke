@@ -339,10 +339,15 @@ def create_app(
     ):
         days = max(0, min(days, 60))
         lists = _keyword_lists(db)
-        items = _load_articles(days, feed, category, q, unread, starred, aid=aid, notes=list=="notes")
+        items = _load_articles(days, feed, category, q, unread, False, aid=aid)
         excluded = set(exclude.split(","))
         items = [i for i in items if str(i["feed_id"]) not in excluded]
         _annotate(items, lists)
+        # What you starred or noted stays visible whatever its age, read state or excluded source.
+        with_star = [] if aid else _load_articles(0, feed, category, q, False, True)
+        with_note = [] if aid else _load_articles(0, feed, category, q, False, False, notes=True)
+        _annotate(with_star, lists)
+        _annotate(with_note, lists)
 
         day_ago = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()
         counts: dict[str, int] = {}
@@ -354,25 +359,28 @@ def create_app(
 
         for key in ["all", "matched", "kev", "high", "starred", "today", "unmatched"] + [str(kl.id) for kl in lists]:
             counts[key] = counts[f"u:{key}"] = 0
+        counts["notes"] = counts["u:notes"] = 0
+        for it in with_star:
+            bump("starred", it)
+        for it in with_note:
+            bump("notes", it)
         for it in items:
-            if it["note"]:
-                bump("notes", it)
             bump("all", it)
             bump("matched" if (it["matches"] or it["kev"]) else "unmatched", it)
             if it["kev"]:
                 bump("kev", it)
             if it["tier"] == 3:
                 bump("high", it)
-            if it["starred"]:
-                bump("starred", it)
             if it["published"] >= day_ago:
                 bump("today", it)
             for m in it["matches"]:
                 bump(str(m["list_id"]), it)
         counts["unread"] = counts["u:all"]
 
-        if list == "notes":
-            items = [i for i in items if i["note"]]
+        if starred:
+            items = with_star
+        elif list == "notes":
+            items = with_note
         elif list == "matched":
             items = [i for i in items if i["matches"] or i["kev"]]
         elif list == "unmatched":
@@ -397,7 +405,7 @@ def create_app(
             for it in items:
                 it["dupes"] = []
         total = len(items)
-        return {"items": items if not days and (starred or list == "notes") else items[: max(1, min(limit, 2000))], "total": total, "counts": counts}
+        return {"items": items if starred or list == "notes" else items[: max(1, min(limit, 2000))], "total": total, "counts": counts}
 
     @app.patch("/api/articles/{aid}")
     def update_article(aid: str, body: dict = Body(...)):
