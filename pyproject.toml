@@ -1,6 +1,6 @@
 [project]
 name = "turmfalke"
-version = "0.1.4"
+version = "0.2.0"
 description = "Turmfalke: personal threat-intel monitoring with news, trends and watches from public sources"
 readme = "README.md"
 license = "MIT"

@@ -4,6 +4,8 @@ All notable changes to Turmfalke. Versions follow [Semantic Versioning](https://
 
 ## Unreleased
 
+## 0.2.0 – 2026-12-25
+
 - New: **Review & share**. From a story's Indicators section you can check, correct, add and drop actors, malware, CVEs, techniques and indicators, then send them to MISP as an unpublished draft or download them as a STIX 2.1 file. Nothing is shared without your click, and nothing is marked for detection unless you tick it. It covers TLP and tags, links names to MISP galaxies when the match is unambiguous, and marks values on MISP's warning lists. Set up MISP under Settings → Sharing.
 
 - The interface accent is now a warm amber instead of rust-orange: tabs, buttons, the unread dot, links in the dark theme, the logo and the app icons. Priority, KEV and warning colours are unchanged.
