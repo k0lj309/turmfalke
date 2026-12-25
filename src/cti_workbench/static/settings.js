@@ -3,6 +3,7 @@
 import { h, $, $$, ext, api, ago, toast, copy, modal, closeModal, icon } from "./util.js";
 import { TYPE_LABELS, lookupConfig, builtinServices } from "./tools.js";
 import { initAdmin } from "./admin.js";
+import { renderSharing } from "./sharing.js";
 
 export function initSettings({ state, prefs, savePrefs, applyTheme, segPaint, loadArticles, loadMeta, doRefresh, setFeedProblems, showCatalog }) {
   async function loadSettingsData() {
@@ -102,7 +103,7 @@ export function initSettings({ state, prefs, savePrefs, applyTheme, segPaint, lo
     savePrefs();
     $$("#admin-nav button").forEach((b) => b.classList.toggle("active", b.dataset.sec === sec));
     $$(".admin-sec").forEach((el) => el.classList.toggle("hidden", el.dataset.sec !== sec));
-    ({ general: renderGeneral, alerts: renderAlerts, keywords: renderKeywordEditor, feeds: renderFeeds, lookups: renderLookups, phone: renderPhone, data: renderData, catalog: () => showCatalog() })[sec]?.();
+    ({ general: renderGeneral, alerts: renderAlerts, keywords: renderKeywordEditor, feeds: renderFeeds, lookups: renderLookups, sharing: renderSharing, phone: renderPhone, data: renderData, catalog: () => showCatalog() })[sec]?.();
   }
   $$("#admin-nav button").forEach((b) => b.addEventListener("click", () => showAdminSec(b.dataset.sec)));
 

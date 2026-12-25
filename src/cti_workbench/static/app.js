@@ -2,6 +2,7 @@ import { articleRowRenderer, highlight } from "./articles.js";
 import { initSettings } from "./settings.js";
 import { loadEpss, renderIocs, openLookup } from "./indicators.js";
 import { initCatalog } from "./catalog.js";
+import { openShare } from "./sharing.js";
 import { lookupLinks } from "./tools.js";
 
 import { h, $, $$, safeUrl, ext, tag, api, ago, fmtDate, toast, copy, modal, closeModal, icon, setIcon } from "./util.js";
@@ -484,7 +485,8 @@ function renderDetail(it) {
       it.cves.length ? h("div", { class: "section" }, h("h3", {}, `CVEs · ${it.cves.length}`), cveBox) : null,
       h("div", { class: "section" },
         h("div", { class: "section-head" }, h("h3", {}, "Indicators"),
-          h("button", { class: "btn small", id: "btn-iocs", onclick: () => extractArticleIocs(it, iocBox) }, "Extract from full article", h("span", { class: "kbd" }, "E"))),
+          h("button", { class: "btn small", id: "btn-iocs", onclick: () => extractArticleIocs(it, iocBox) }, "Extract from full article", h("span", { class: "kbd" }, "E")),
+          h("button", { class: "btn small", id: "btn-share", onclick: () => shareStory(it) }, "Review & share…")),
         iocBox),
       h("div", { class: "section" }, h("div", { class: "section-head" }, h("h3", {}, "Notes"), saved), note),
     ),
@@ -493,6 +495,9 @@ function renderDetail(it) {
   pane.scrollTop = 0;
 }
 
+
+const shareStory = (it) => openShare(it, { openSettings: () => { closeModal(); state.adminSec = "sharing"; showTab("settings"); },
+  onSent: () => { it.in_misp = true; updateRow(state.items.indexOf(it)); } });
 
 async function extractArticleIocs(it, box) {
   const btn = $("#btn-iocs");

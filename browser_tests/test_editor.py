@@ -470,3 +470,59 @@ def test_starred_and_noted_stories_stay_visible(page, tmp_path):
     expect(page.locator("#tab-unread")).to_have_text("1")
     page.reload()
     expect(page.locator("li.art")).to_contain_text(["kept"])
+
+
+@pytest.mark.parametrize("width", [390, 1280])
+def test_review_and_share(page, tmp_path, width):
+    import sqlite3
+
+    page.set_viewport_size({"width": width, "height": 844})
+    _add_stories(tmp_path / "test.db", "LockBit hits a hospital")
+    with sqlite3.connect(tmp_path / "test.db") as db:
+        db.execute("UPDATE articles SET content='C2 evil[.]com and cdn[.]harmless[.]net, CVE-2024-3400'")
+    sent = []
+
+    def fake_send(route):
+        sent.append(route.request.post_data_json)
+        route.fulfill(json={"event_id": "7", "link": "https://misp.example.org/events/view/7", "updated": False, "attributes": 3, "rejected": [], "was_published": False})
+
+    page.route("**/share/misp", fake_send)
+    page.route("**/api/share/enrich", lambda route: route.fulfill(json={
+        "links": [{"kind": "ransomware", "value": "LockBit", "label": "LockBit"}], "warnings": [{"value": "cdn.harmless.net", "lists": ["Known services"]}], "lists": 3, "error": None}))
+    page.goto("/")
+    page.wait_for_load_state("networkidle")
+    page.request.put("/api/misp", headers={"X-CTIWB": "1"}, data={"url": "https://misp.example.org", "key": "a" * 40})
+    page.locator("li.art").click()
+    page.get_by_role("button", name="Review & share").click()
+    row = lambda value: page.locator(".share-row").filter(has=page.get_by_role("checkbox", name=f"Include {value}", exact=True))
+    expect(row("evil.com")).to_be_visible()
+    expect(row("cdn.harmless.net")).to_contain_text("Known services")
+    expect(row("cdn.harmless.net").get_by_role("checkbox", name="Include")).to_be_checked()  # only a hint
+    row("LockBit").get_by_label("Link: LockBit").uncheck()
+    page.get_by_label("TLP").select_option("amber")
+    page.get_by_label("Tags").fill("energy, hospital")
+    row("cdn.harmless.net").get_by_role("checkbox", name="Include").uncheck()
+    row("evil.com").get_by_label("Detection").check()
+    page.get_by_label("Add an indicator").fill("185.220.101[.]4")
+    page.get_by_role("button", name="Add", exact=True).click()
+    expect(row("185.220.101.4")).to_be_visible()
+    assert not sent
+    assert page.locator(".modal-box").evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+    page.get_by_role("button", name="Send to MISP").click()
+    expect(page.locator(".share-foot")).to_contain_text("unpublished draft")
+    (body,) = sent
+    assert body["tlp"] == "amber" and body["tags"] == ["energy", "hospital"]
+    assert not next(i for i in body["items"] if i["value"] == "LockBit")["link"]
+    expect(page.locator("li.art")).to_contain_text("In MISP")
+    assert {(i["value"], i["detect"]) for i in body["items"]} == {("LockBit", False), ("CVE-2024-3400", False), ("evil.com", True), ("185.220.101.4", False)}
+    with page.expect_download() as download:
+        page.get_by_role("button", name="Download STIX").click()
+    assert json.loads(download.value.path().read_text())["type"] == "bundle"
+
+    row("cdn.harmless.net").get_by_role("button", name="Ignore").click()
+    expect(row("cdn.harmless.net")).to_have_count(0)
+    page.locator("#modal-close").click()
+    page.keyboard.press(",")  # on phones the open story covers the settings button
+    page.locator('#admin-nav [data-sec="sharing"]').click()
+    expect(page.locator("#sharing-body")).to_contain_text("cdn.harmless.net")
+    expect(page.get_by_label("MISP API key")).to_have_value("")

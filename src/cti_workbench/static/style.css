@@ -1077,3 +1077,31 @@ button.hm-row:hover .hm-name > span { text-decoration: underline; text-decoratio
 .w-brief { padding: 14px 16px; margin-bottom: 14px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); }
 .w-counts { display: flex; flex-wrap: wrap; gap: 6px 24px; margin: 8px 0; }
 .w-counts b { font-size: 20px; font-variant-numeric: tabular-nums; }
+
+/* ---------- review and share ---------- */
+.share > div > .input { width: 100%; }
+.share .muted a { word-break: break-all; }
+.share-row { display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-bottom: 1px solid var(--line); }
+.share-row:last-child { border-bottom: 0; }
+.share-row > input[type="checkbox"] { accent-color: var(--brand-5); flex: none; width: 16px; height: 16px; margin: 0; }
+.share-row .input { flex: 1; min-width: 0; background: transparent; border-color: transparent; padding: 4px 8px; }
+.share-row .input:not([readonly]):hover, .share-row .input:not([readonly]):focus { border-color: var(--line-2); }
+.share-row { flex-wrap: wrap; }
+.share-row .input.mono { min-width: 180px; }
+.share-row .check { max-width: 100%; }
+.share-warn { flex-basis: 100%; display: flex; gap: 6px; align-items: flex-start; padding: 0 0 2px 32px; font-size: 12.5px; color: var(--orange-4); }
+[data-theme="light"] .share-warn { color: var(--orange-6); }
+.share-warn .ic { flex: none; width: 14px; height: 14px; margin-top: 2px; }
+.share p:empty { display: none; }
+.share-marks select { flex: none; }
+.share-row.off .input { opacity: .5; text-decoration: line-through; }
+.share-value { flex: 1; min-width: 0; word-break: break-all; }
+.share .row .input { flex: 1; min-width: 0; }
+.share-foot {
+  position: sticky; bottom: -22px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+  margin: 12px -22px -22px; padding: 12px 22px; background: var(--surface); border-top: 1px solid var(--line);
+}
+.share-status { flex-basis: 100%; font-size: 13px; }
+.share-status:empty { display: none; }
+#sharing-body .f-ctl .input { width: min(340px, 70vw); }
+#sharing-body .card + .card { margin-top: 16px; }

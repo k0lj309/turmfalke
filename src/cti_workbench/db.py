@@ -102,6 +102,21 @@ CREATE TABLE IF NOT EXISTS alerts (
     UNIQUE(watch_id, ref)
 );
 CREATE INDEX IF NOT EXISTS idx_alerts_created ON alerts(created);
+CREATE TABLE IF NOT EXISTS misp_events (  -- which MISP event a story was sent to
+    article TEXT PRIMARY KEY,
+    uuid TEXT NOT NULL,
+    event_id TEXT NOT NULL,
+    url TEXT NOT NULL,
+    sent TEXT NOT NULL,
+    attributes TEXT NOT NULL,           -- JSON: UUIDs of the attributes Turmfalke created
+    tags TEXT NOT NULL DEFAULT '[]',    -- JSON: tags Turmfalke set
+    review TEXT NOT NULL DEFAULT '{}'   -- JSON: the reviewed list, to start from next time
+);
+CREATE TABLE IF NOT EXISTS share_ignored (  -- indicators never offered for sharing
+    kind TEXT NOT NULL,
+    value TEXT NOT NULL,
+    PRIMARY KEY (kind, value)
+);
 """
 
 

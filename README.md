@@ -27,6 +27,7 @@ Which vulnerabilities affect the products you use? Which groups are targeting yo
 - [Transparency: what data goes where](#transparency-what-data-goes-where)
 - [Security](#security)
 - [Limits](#limits)
+- [Sharing with MISP or as STIX](#sharing-with-misp-or-as-stix)
 - [Using it](#using-it)
 - [iPhone and iPad](#iphone-and-ipad)
 - [Homelab (Docker + Tailscale)](#homelab-docker--tailscale)
@@ -241,6 +242,8 @@ Turmfalke sends **nothing** to vendors, analytics services or its developer. The
 | FIRST EPSS (`api.first.org`) | when you open an article that names CVEs, or the Trends tab lists CVEs; cached for 24 hours | **only the CVE IDs**, e.g. `CVE-2026-1234` |
 | An article's web page | when you ask for the full text (`E`, "Read reports"), or for new articles while a watch requests full text (at most 60 per fetch, each page once) | a request for the article URL, like a normal page visit. Public internet addresses only, never your home network. |
 | Lookup services (VirusTotal, Shodan, urlscan …) | **only when you click a link** | the indicator is part of the link your browser opens |
+| Your MISP server (if set up) | **only when you press Send to MISP**, and for the connection test | title, link, source, TLP, tags and the entries you ticked |
+| Your MISP server (if set up) | when you open **Review & share** | the recognised indicators, to check them against its warning lists; names are compared inside Turmfalke |
 | Tailscale | only with phone access or the homelab | connects your devices to each other. Content is end-to-end encrypted (WireGuard); Tailscale can't see it. |
 
 What you paste into the indicator lookup **stays with Turmfalke** (your computer, or your own server in the homelab). It goes to an outside service only when you click a lookup link. When you open a link from Turmfalke, the target site doesn't learn where you came from: Turmfalke sends `Referrer-Policy: no-referrer`.
@@ -252,7 +255,7 @@ Everything is in `data/workbench.db`, in the project folder or the Docker volume
 | Data | Kept for |
 |---|---|
 | Articles (title, link, summary, read/starred, your notes, story text if read) | 60 days (adjustable, 7–730). Starred articles and articles with a note are kept. |
-| Feeds, keyword lists, watches, settings, device sign-in token | until you change or delete them |
+| Feeds, keyword lists, watches, settings, device sign-in token, MISP address and API key, ignored indicators | until you change or delete them |
 | Watch alerts | read ones 90 days, unread ones until you read them |
 | KEV catalog / EPSS scores | KEV always complete and current / EPSS as a 24-hour cache |
 | Ransomware victims | 400 days |
@@ -282,6 +285,20 @@ So you know what you can rely on and what you can't:
 - **Trends need history**: there are no comparison figures in the first weeks.
 - **Alerts only while Turmfalke runs**: watches are checked on every fetch, so only while the app is running. Desktop notifications need an open browser tab. There are no push notifications to the phone.
 - **A supplement, not a replacement**: Turmfalke doesn't replace a commercial threat-intelligence platform. It's a fast, private overview of public sources.
+
+## Sharing with MISP or as STIX
+
+Open a story and choose **Review & share…** next to Indicators. Turmfalke reads the full article and lists what it recognised: actors, malware, CVEs, ATT&CK techniques and indicators. **Nothing is shared until you press a button.**
+
+- **Review**: untick what shouldn't go out, correct a value, or add one that was missed. Names that only appear in the full text, and products, start unticked. **Ignore** keeps a value from being offered again.
+- **Detection**: tick it only for values your tools may alert on (`to_ids` in MISP, an `indicator` in STIX). It is always off at first, because articles also mention harmless and shared infrastructure.
+- **TLP and tags**: say how far the story may be passed on, and add your own tags. A TLP level set in MISP itself is never changed.
+- **Links**: actors, malware, ransomware groups and techniques are linked to MISP's galaxies, but only by MITRE ID or exactly the same name, and only if that is unambiguous. You see each link and can untick it; everything else is sent as text.
+- **Warnings**: values on MISP's warning lists (well-known services, public DNS servers …) are marked. That is only a hint: nothing is unticked for you, and no warning doesn't mean a value is malicious. Enable the lists you want in MISP first.
+- **Send to MISP** creates an unpublished event that only your organisation sees; you publish it in MISP. Sending the same story again updates that event. Attributes and tags you added in MISP stay. The review starts from what you sent last, and the story is marked **In MISP** in the list.
+- **Download STIX** saves a STIX 2.1 file for OpenCTI and other tools.
+
+Set up MISP under Settings → **Sharing** with its address and an API key. The title, link and entries you ticked are sent; your notes and the article text are not.
 
 ## Using it
 
@@ -413,6 +430,7 @@ Python 3.11+ with FastAPI, SQLite, httpx and feedparser. The interface is plain 
 | `entities.py` | actors, malware, ransomware groups and products with aliases |
 | `trends.py` | trend counts and profile pages |
 | `ransomware.py` | victims from ransomware.live |
+| `sharing.py` | review drafts, MISP events, STIX 2.1 export |
 | `watches.py` | watches: search language, checks after every fetch, full-text option |
 | `explanations.py`, `inbox.py` | why an alert matched; inbox filters, counts and read state |
 | `catalog_api.py`, `configuration.py` | catalog routes; configuration export and import |

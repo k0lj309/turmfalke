@@ -16,6 +16,7 @@ export function articleRowRenderer(state, select, toggleStar) {
           it.kev.length ? h("span", { class: "tag kev", title: it.kev.join(", ") }, h("span", { class: "d" }), it.kev.length === 1 ? `KEV ${it.kev[0]}` : `KEV × ${it.kev.length}`) : null,
           ...it.matches.map((m) => tag(m.color, m.name, m.words.join(", "))),
           it.dupes.length ? h("span", { class: "tag outline", title: it.dupes.map((d) => d.source).join(", ") }, `+${it.dupes.length} source${it.dupes.length > 1 ? "s" : ""}`) : null,
+          it.in_misp ? h("span", { class: "tag outline", title: "You sent this story to MISP" }, "In MISP") : null,
           it.note ? h("span", { class: "has-note", title: it.note }, icon("pencil"), "note") : null)),
       star);
   };

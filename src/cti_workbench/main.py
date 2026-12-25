@@ -21,7 +21,7 @@ from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Red
 from fastapi.staticfiles import StaticFiles
 
 from . import __version__
-from . import backup, fetcher, health, ioc, ransomware, remote, trends, watches
+from . import backup, fetcher, health, ioc, ransomware, remote, sharing, trends, watches
 from . import catalog_api
 from .configuration import export_config, apply_import, _terms
 from .settings import DEFAULTS as SETTING_DEFAULTS, LOOKUP_TYPES, get_settings, update_settings
@@ -405,6 +405,9 @@ def create_app(
             for it in items:
                 it["dupes"] = []
         total = len(items)
+        in_misp = {r["article"] for r in db.query("SELECT article FROM misp_events")}
+        for it in items:
+            it["in_misp"] = it["id"] in in_misp
         return {"items": items if starred or list == "notes" else items[: max(1, min(limit, 2000))], "total": total, "counts": counts}
 
     @app.patch("/api/articles/{aid}")
@@ -433,8 +436,7 @@ def create_app(
             c.executemany("UPDATE articles SET read = ? WHERE id = ?", [(read, i) for i in ids])
         return {"ok": True, "count": len(ids)}
 
-    @app.get("/api/articles/{aid}/iocs")
-    async def article_iocs(aid: str, full: bool = True):
+    async def _extract(aid: str, full: bool = True) -> dict:
         row = db.one("SELECT * FROM articles WHERE id = ?", (aid,))
         if not row:
             raise HTTPException(404, "article not found")
@@ -454,8 +456,14 @@ def create_app(
         site = (urlparse(row["link"]).hostname or "").lower()
         exclude = {site, site.removeprefix("www.")} if site else set()
         found = ioc.extract(text, strict=cfg()["strict_article_domains"], exclude_domains=exclude)
-        kev = fetcher.kev_info(db, found.get("cve", []))
-        return {"iocs": found, "kev": kev, "error": error, "chars": len(text)}
+        return {"iocs": found, "error": error, "text": text}
+
+    @app.get("/api/articles/{aid}/iocs")
+    async def article_iocs(aid: str, full: bool = True):
+        r = await _extract(aid, full)
+        return {"iocs": r["iocs"], "kev": fetcher.kev_info(db, r["iocs"].get("cve", [])), "error": r["error"], "chars": len(r["text"])}
+
+    app.include_router(sharing.router(db, _extract))
 
     # --- indicator lookup ---------------------------------------------------
 
